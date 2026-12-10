@@ -8,15 +8,15 @@ Las rutas son relativas a la raíz del proyecto y los números de línea corresp
 
 **Dónde se configura.** `backend/app/config.py` línea 13: `DB_PATH` se lee de la variable de entorno `SUDCORP_DB_PATH`; si no existe, usa `backend/datos/sudcorp.db`. En Docker vale `/datos/sudcorp.db` (definido en el `Dockerfile`), que es el volumen persistente `sudcorp_datos` del `docker-compose.yml`.
 
-**Apertura.** `backend/app/db.py`, función `conectar()` (líneas 117–129):
+**Apertura.** `backend/app/db.py`, función `conectar()` (líneas 129–141):
 1. Crea la carpeta del archivo si no existe.
-2. `sqlite3.connect(...)` (línea 125) con `timeout=10`. `isolation_level=None` deja la conexión en modo autocommit para abrir las transacciones a mano. `check_same_thread=False` hace falta porque FastAPI puede crear la dependencia en un hilo y ejecutar el endpoint en otro; la conexión es de una sola petición y nunca se comparte.
+2. `sqlite3.connect(...)` (línea 137) con `timeout=10`. `isolation_level=None` deja la conexión en modo autocommit para abrir las transacciones a mano. `check_same_thread=False` hace falta porque FastAPI puede crear la dependencia en un hilo y ejecutar el endpoint en otro; la conexión es de una sola petición y nunca se comparte.
 3. `row_factory = sqlite3.Row`, para leer columnas por nombre.
 4. `PRAGMA foreign_keys = ON` y `busy_timeout`.
 
-**Creación de tablas.** `inicializar_bd()` (líneas 132–135) ejecuta `ESQUEMA` con `executescript` (`CREATE TABLE IF NOT EXISTS`, idempotente). La llama `ciclo_de_vida()` en `backend/app/main.py` líneas 23–26, que FastAPI ejecuta una vez al arrancar (`lifespan`, línea 29).
+**Creación de tablas.** `inicializar_bd()` (líneas 144–147) ejecuta `ESQUEMA` con `executescript` (`CREATE TABLE IF NOT EXISTS`, idempotente). La llama `ciclo_de_vida()` en `backend/app/main.py` líneas 25–28, que FastAPI ejecuta una vez al arrancar (`lifespan`, línea 31).
 
-**Tablas y campos** (`backend/app/db.py`, constante `ESQUEMA`, líneas 16–114):
+**Tablas y campos** (`backend/app/db.py`, constante `ESQUEMA`, líneas 16–126):
 
 | Tabla | Líneas | Campos principales |
 |---|---|---|
@@ -26,17 +26,18 @@ Las rutas son relativas a la raíz del proyecto y los números de línea corresp
 | `avisos` | 73–87 | id, recibido_en, cuerpo crudo, firma_recibida, firma_valida, transaccion, referencia, **resultado** (CHECK Aceptado/Duplicado/Rechazado), motivo, estado_factura_anterior, estado_factura_nuevo, respuesta_json, ip_origen |
 | `asientos` | 90–102 | id, aviso_id, transaccion, fecha, orden, cuenta, nombre_cuenta, debe, haber, moneda, glosa |
 | `incidencias` | 104–113 | id, lote_id, archivo, linea, severidad (error/advertencia/info), codigo, mensaje, contenido |
+| `tipos_cambio` | 117–125 | moneda (PK), unidades_por_usd, actualizado_en. Valores referenciales solo para la vista en USD; no intervienen en la conciliación |
 
 Los montos se guardan como texto (`"95.20"`) y se operan con `Decimal`, para no perder centavos por coma flotante.
 
-**Cuándo se abre y se cierra.** Una conexión por petición HTTP. `obtener_conexion()` (`db.py` líneas 138–144) es una dependencia de FastAPI (`Conexion = Depends(obtener_conexion)`, `main.py` línea 30): abre la conexión, la entrega al endpoint con `yield` y en el `finally` llama a `con.close()` aunque haya error. Las escrituras usan `transaccion()` (`db.py` líneas 147–161): `BEGIN` (o `BEGIN IMMEDIATE` para tomar el bloqueo de escritura desde el inicio), `COMMIT` si todo sale bien y `ROLLBACK` si hay una excepción. Así una carga de CSV o un aviso nunca quedan a medias.
+**Cuándo se abre y se cierra.** Una conexión por petición HTTP. `obtener_conexion()` (`db.py` líneas 150–156) es una dependencia de FastAPI (`Conexion = Depends(obtener_conexion)`, `main.py` línea 32): abre la conexión, la entrega al endpoint con `yield` y en el `finally` llama a `con.close()` aunque haya error. Las escrituras usan `transaccion()` (`db.py` líneas 159–173): `BEGIN` (o `BEGIN IMMEDIATE` para tomar el bloqueo de escritura desde el inicio), `COMMIT` si todo sale bien y `ROLLBACK` si hay una excepción. Así una carga de CSV o un aviso nunca quedan a medias.
 
 ## 2. Recorrido de un aviso de pago
 
-1. **Llega la petición.** `backend/app/main.py`, `recibir_aviso()` (líneas 109–122), ruta `POST /api/avisos`.
-2. **Clave.** Línea 112: `config.obtener_clave_hmac()` (`config.py` líneas 31–34) lee `SUDCORP_HMAC_SECRET` del entorno en cada petición. Si falta, responde 503 y no procesa nada.
-3. **Cuerpo crudo.** Línea 117: `await request.body()` obtiene los **bytes exactos**. No se usa un modelo de Pydantic antes de verificar, porque volver a serializar el JSON cambiaría espacios u orden y la firma dejaría de coincidir. Línea 118: rechaza cuerpos de más de 64 KB.
-4. Línea 121: llama a `procesar_aviso(con, clave, cuerpo, X-Firma, ip)` en `backend/app/avisos.py` (líneas 106–191).
+1. **Llega la petición.** `backend/app/main.py`, `recibir_aviso()` (líneas 111–124), ruta `POST /api/avisos`.
+2. **Clave.** Línea 114: `config.obtener_clave_hmac()` (`config.py` líneas 31–34) lee `SUDCORP_HMAC_SECRET` del entorno en cada petición. Si falta, responde 503 y no procesa nada.
+3. **Cuerpo crudo.** Línea 119: `await request.body()` obtiene los **bytes exactos**. No se usa un modelo de Pydantic antes de verificar, porque volver a serializar el JSON cambiaría espacios u orden y la firma dejaría de coincidir. Línea 120: rechaza cuerpos de más de 64 KB.
+4. Línea 123: llama a `procesar_aviso(con, clave, cuerpo, X-Firma, ip)` en `backend/app/avisos.py` (líneas 106–191).
 5. **Cálculo y comparación de la firma.** `avisos.py` línea 110 llama a `verificar_firma()` (líneas 39–44). Esta calcula `hmac.new(clave, cuerpo, hashlib.sha256).hexdigest()` en `calcular_firma()` (líneas 35–36) y lo compara con `X-Firma` usando `hmac.compare_digest` (línea 44), que tarda lo mismo acierte o falle (evita ataques de tiempo). Si no coincide (líneas 110–118): guarda en `avisos` un registro *Rechazado* con el motivo, dentro de una transacción, y responde **401**. No toca `pagos`, `facturas` ni `asientos`.
 6. **Validación del contenido.** Línea 122: `validar_contenido()` (líneas 51–89) parsea el JSON con `Decimal`, exige `transaccion, referencia, moneda, monto, estado, fecha`, normaliza referencia, moneda y estado, y valida el monto. Si falla, guarda *Rechazado* y responde **422** (líneas 123–128).
 7. **Transacción de escritura.** Línea 131: `with transaccion(con, inmediata=True)`. Lee la factura y su estado y saldo previos (líneas 132–134).
@@ -44,7 +45,7 @@ Los montos se guardan como texto (`"95.20"`) y se operan con `Decimal`, para no 
 9. **Nuevo estado de la factura.** Línea 156: `recalcular_factura()` (`conciliacion.py` líneas 117–128) reevalúa la factura con todos sus pagos, incluido el nuevo, y hace `UPDATE facturas` con estado, motivo y totales.
 10. **Asiento contable.** Línea 157: `generar_asiento()` (`contabilidad.py` líneas 36–69). En un pago aprobado: Debe *1.1.01.05 Bancos – pasarela* (neto de comisión), Debe *5.2.03.01 Comisiones* si hay comisión, Haber *1.1.02.01 Cuentas por cobrar clientes* hasta el saldo pendiente y Haber *2.1.04.01 Anticipos* por el exceso. Si no hay factura o la moneda no coincide, el haber va a *2.1.04.02 Cobros por identificar*. Un reembolso invierte el asiento; un rechazado no genera asiento.
 11. **Guardado.** Líneas 179–190: inserta el aviso *Aceptado* en `avisos` con la respuesta completa, enlaza el pago con el aviso (`UPDATE pagos SET aviso_id`) e inserta cada línea en `asientos`. Al salir del `with` se hace `COMMIT`; si algo falla, `ROLLBACK` y no queda nada parcial.
-12. **Respuesta.** `main.py` línea 122 devuelve el JSON con `resultado`, `motivo`, la factura (estado anterior → nuevo, cobrado y saldo) y `asiento` (cuenta, debe, haber).
+12. **Respuesta.** `main.py` línea 124 devuelve el JSON con `resultado`, `motivo`, la factura (estado anterior → nuevo, cobrado y saldo) y `asiento` (cuenta, debe, haber).
 
 ## 3. Estado de una factura
 
