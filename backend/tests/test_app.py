@@ -1,0 +1,165 @@
+"""Pruebas automáticas con los datos originales del enunciado.
+
+Ejecutar desde backend/:  python -m pytest -q
+"""
+import hashlib
+import hmac
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config
+
+DATA = Path(__file__).resolve().parents[2] / "data"
+CLAVE = "sudcorp-prueba-2026"
+AVISO1 = (DATA / "avisos" / "aviso1.json").read_bytes()
+FIRMA1 = "a8e551e20f83ae7355dda46020063f2bd25b8f89227ff51ca001c8a7f6d89c30"
+AVISO3 = (DATA / "avisos" / "aviso3.json").read_bytes()
+FIRMA3 = "f8013a32cf5950d670224038755a7aa776ab9dfb526c30b54e828ec0467caaf5"
+
+
+@pytest.fixture()
+def cliente(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "prueba.db")
+    monkeypatch.setenv("SUDCORP_HMAC_SECRET", CLAVE)
+    from app.main import app
+    with TestClient(app) as c:
+        yield c
+
+
+def cargar(cliente, facturas: bytes | None = None, pagos: bytes | None = None):
+    archivos = {
+        "facturas": ("facturas.csv", facturas or (DATA / "facturas.csv").read_bytes(), "text/csv"),
+        "pagos": ("pagos.csv", pagos or (DATA / "pagos.csv").read_bytes(), "text/csv"),
+    }
+    r = cliente.post("/api/conciliacion", files=archivos)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_datos_originales_sin_modificar():
+    assert hmac.new(CLAVE.encode(), AVISO1, hashlib.sha256).hexdigest() == FIRMA1
+    assert len((DATA / "pagos.csv").read_text(encoding="utf-8").strip().splitlines()) == 14
+
+
+def test_estados_de_facturas(cliente):
+    datos = cargar(cliente)
+    estados = {f["factura"]: (f["estado"], f["total_cobrado"], f["saldo_pendiente"]) for f in datos["facturas"]}
+    assert estados == {
+        "EC-001-001-000101": ("Pendiente", "0.00", "1150.00"),      # cobrado y reembolsado
+        "EC-001-001-000102": ("Pagada", "480.50", "0.00"),          # dos pagos parciales
+        "EC-001-001-000103": ("Pendiente", "0.00", "2300.00"),      # pago rechazado
+        "EC-001-001-000104": ("Pendiente", "0.00", "95.20"),
+        "CO-FE-2045": ("Pagada", "3850000.00", "0.00"),             # TX-90005 duplicada cuenta una vez
+        "CO-FE-2046": ("Pago en exceso", "24800000.00", "0.00"),     # dos transacciones distintas
+        "CO-FE-2047": ("Pendiente", "0.00", "760000.00"),
+        "PE-F001-0331": ("Pagada", "5200.00", "0.00"),
+        "PE-F001-0332": ("Observada", "0.00", "1890.40"),           # pago en USD
+        "PE-F001-0333": ("Pagada", "9700.00", "0.00"),              # referencia normalizada
+    }
+    obs = next(f for f in datos["facturas"] if f["factura"] == "PE-F001-0332")
+    assert "TX-90009" in obs["motivo"] and "USD" in obs["motivo"]
+    assert [p["transaccion"] for p in datos["no_asociados"]] == ["TX-90010"]
+
+
+def test_totales_por_moneda(cliente):
+    tot = {t["moneda"]: t for t in cargar(cliente)["totales"]}
+    assert set(tot) == {"USD", "COP", "PEN"}
+    assert Decimal(str(tot["USD"]["cobrado"])) == Decimal("480.50")
+    assert Decimal(str(tot["USD"]["comisiones"])) == Decimal("48.92")
+    assert Decimal(str(tot["USD"]["saldo_pendiente"])) == Decimal("3545.20")
+    assert Decimal(str(tot["COP"]["cobrado"])) == Decimal("28650000")
+    assert Decimal(str(tot["COP"]["comisiones"])) == Decimal("859500")
+    assert Decimal(str(tot["COP"]["saldo_pendiente"])) == Decimal("760000")
+    assert Decimal(str(tot["PEN"]["cobrado"])) == Decimal("14900")
+    assert Decimal(str(tot["PEN"]["comisiones"])) == Decimal("447")
+    assert Decimal(str(tot["PEN"]["saldo_pendiente"])) == Decimal("1890.40")
+
+
+def test_incidencias_detectadas(cliente):
+    codigos = {(i["codigo"], i["linea"]) for i in cargar(cliente)["incidencias"]}
+    assert ("TX_DUPLICADA", 7) in codigos
+    assert any(c == "POSIBLE_COBRO_DOBLE" for c, _ in codigos)
+    assert ("NORMALIZADO", 13) in codigos
+
+
+def test_linea_partida_como_en_el_pdf(cliente):
+    texto = (DATA / "facturas.csv").read_text(encoding="utf-8").replace(
+        "USD,480.50,2026-11-05", "USD,480.50,2026-11-\n05")
+    datos = cargar(cliente, facturas=texto.encode("utf-8"))
+    assert len(datos["facturas"]) == 10
+    assert any(i["codigo"] == "LINEA_PARTIDA" for i in datos["incidencias"])
+
+
+def test_filas_invalidas_se_excluyen(cliente):
+    pagos = (b"transaccion,fecha,referencia,moneda,monto,estado,comision\n"
+             b"TX-1,2026-11-04,EC-001-001-000101,USD,abc,aprobado,0\n"
+             b"TX-2,2026-13-40,EC-001-001-000101,USD,10,aprobado,0\n"
+             b"TX-3,2026-11-04,EC-001-001-000101,USD,10,pendiente,0\n"
+             b"TX-4,2026-11-04,EC-001-001-000101,USD,10,aprobado,0\n"
+             b"TX-4,2026-11-04,EC-001-001-000101,USD,99,aprobado,0\n")
+    datos = cargar(cliente, pagos=pagos)
+    errores = [i for i in datos["incidencias"] if i["severidad"] == "error"]
+    assert len(errores) == 4
+    f = next(f for f in datos["facturas"] if f["factura"] == "EC-001-001-000101")
+    assert (f["estado"], f["total_cobrado"]) == ("Pago parcial", "10.00")
+
+
+def test_archivo_sin_columnas(cliente):
+    r = cliente.post("/api/conciliacion", files={
+        "facturas": ("f.csv", b"a,b\n1,2\n", "text/csv"),
+        "pagos": ("p.csv", (DATA / "pagos.csv").read_bytes(), "text/csv")})
+    assert r.status_code == 422 and "faltan columnas" in r.json()["detail"]
+
+
+def test_avisos_del_enunciado_y_persistencia(cliente, tmp_path):
+    cargar(cliente)
+    r1 = cliente.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1, "Content-Type": "application/json"})
+    assert r1.status_code == 200 and r1.json()["resultado"] == "Aceptado"
+    cuerpo = r1.json()
+    assert cuerpo["factura"]["estado_anterior"] == "Pendiente"
+    assert cuerpo["factura"]["estado_nuevo"] == "Pagada"
+    debe = sum(Decimal(l["debe"]) for l in cuerpo["asiento"])
+    haber = sum(Decimal(l["haber"]) for l in cuerpo["asiento"])
+    assert debe == haber == Decimal("95.20")
+
+    r2 = cliente.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1})
+    assert r2.status_code == 200 and r2.json()["resultado"] == "Duplicado"
+
+    r3 = cliente.post("/api/avisos", content=AVISO3, headers={"X-Firma": FIRMA3})
+    assert r3.status_code == 401 and r3.json()["resultado"] == "Rechazado"
+    f = cliente.get("/api/facturas/CO-FE-2047").json()["factura"]
+    assert f["estado"] == "Pendiente"  # el aviso alterado no modificó nada
+
+    avisos = cliente.get("/api/avisos").json()
+    assert [a["resultado"] for a in reversed(avisos)] == ["Aceptado", "Duplicado", "Rechazado"]
+
+    # "Reinicio": nueva instancia de la aplicación sobre el mismo archivo SQLite.
+    from app.main import app
+    with TestClient(app) as nuevo:
+        r4 = nuevo.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1})
+        assert r4.json()["resultado"] == "Duplicado"
+        assert nuevo.get("/api/facturas/EC-001-001-000104").json()["factura"]["estado"] == "Pagada"
+
+
+def test_aviso_sin_firma_y_json_invalido(cliente):
+    assert cliente.post("/api/avisos", content=AVISO1).status_code == 401
+    malo = b'{"transaccion":"TX-1"}'
+    firma = hmac.new(CLAVE.encode(), malo, hashlib.sha256).hexdigest()
+    r = cliente.post("/api/avisos", content=malo, headers={"X-Firma": firma})
+    assert r.status_code == 422 and r.json()["resultado"] == "Rechazado"
+
+
+def test_aviso_sin_clave_configurada(cliente, monkeypatch):
+    monkeypatch.delenv("SUDCORP_HMAC_SECRET")
+    assert cliente.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1}).status_code == 503
+
+
+def test_exportar_resultado(cliente):
+    cargar(cliente)
+    r = cliente.get("/api/exportar/resultado.csv")
+    texto = r.content.decode("utf-8-sig")
+    assert texto.splitlines()[0].startswith("factura,empresa,pais,cliente,moneda,monto")
+    assert len(texto.strip().splitlines()) == 11

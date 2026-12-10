@@ -1,0 +1,45 @@
+﻿Validación ejecutada el 2026-12-10 17:45 (servidor local uvicorn, base SQLite vacía)
+
+## 1. Carga de facturas.csv y pagos.csv por el endpoint del formulario (multipart)
+POST /api/conciliacion -> HTTP 200
+resultado.csv exportado:
+factura,empresa,pais,cliente,moneda,monto,fecha_emision,estado,motivo,total_cobrado,total_comisiones,saldo_pendiente,exceso,transacciones_aplicadas,transacciones_no_aplicadas,notas
+EC-001-001-000101,Sudcorp Ecuador,EC,Alimentos Andinos S.A.,USD,1150.00,2026-11-03,Pendiente,,0.00,34.50,1150.00,0.00,TX-90001 TX-90012,,TX-90012 reembolsa 1150.00 USD.
+EC-001-001-000102,Sudcorp Ecuador,EC,Lácteos del Valle Cía. Ltda.,USD,480.50,2026-11-05,Pagada,,480.50,14.42,0.00,0.00,TX-90002 TX-90003,,
+EC-001-001-000103,Sudcorp Ecuador,EC,Panificadora Quito,USD,2300.00,2026-11-10,Pendiente,,0.00,0.00,2300.00,0.00,,TX-90004,TX-90004 rechazado por la pasarela: no cuenta.
+EC-001-001-000104,Sudcorp Ecuador,EC,Distribuidora Sierra,USD,95.20,2026-11-12,Pendiente,,0.00,0.00,95.20,0.00,,,
+CO-FE-2045,Sudcorp Colombia,CO,Frutas del Cauca SAS,COP,3850000.00,2026-11-04,Pagada,,3850000.00,115500.00,0.00,0.00,TX-90005,,
+CO-FE-2046,Sudcorp Colombia,CO,Café Origen SAS,COP,12400000.00,2026-11-08,Pago en exceso,,24800000.00,744000.00,0.00,12400000.00,TX-90006 TX-90007,,Cobrado 24800000.00 supera la factura en 12400000.00 COP.
+CO-FE-2047,Sudcorp Colombia,CO,Snacks Bogotá SAS,COP,760000.00,2026-11-15,Pendiente,,0.00,0.00,760000.00,0.00,,,
+PE-F001-0331,Sudcorp Perú,PE,Conservas del Pacífico SAC,PEN,5200.00,2026-11-06,Pagada,,5200.00,156.00,0.00,0.00,TX-90008,,
+PE-F001-0332,Sudcorp Perú,PE,Bebidas Lima SAC,PEN,1890.40,2026-11-11,Observada,TX-90009 viene en USD y la factura está en PEN: pago no aplicado,0.00,0.00,1890.40,0.00,,TX-90009,
+PE-F001-0333,Sudcorp Perú,PE,Agroexport Ica SAC,PEN,9700.00,2026-11-18,Pagada,,9700.00,291.00,0.00,0.00,TX-90011,,
+
+totales_por_moneda.csv:
+moneda,facturas,total_facturado,total_cobrado,total_comisiones,neto_recibido,saldo_pendiente,exceso_cobrado,pagos_no_aplicados,monto_no_aplicado
+USD,4,4025.70,480.50,48.92,431.58,3545.20,0.00,1,1890.40
+COP,3,17010000.00,28650000.00,859500.00,27790500.00,760000.00,12400000.00,0,0.00
+PEN,3,16790.40,14900.00,447.00,14453.00,1890.40,0.00,1,640.00
+
+## 2. Avisos del enunciado (scripts\probar_avisos.ps1)
+== Aviso 1
+{"resultado":"Aceptado","motivo":"Aviso válido y registrado. Factura EC-001-001-000104: Pendiente -> Pagada.","transaccion":"TX-90013","pago":{"referencia":"EC-001-001-000104","moneda":"USD","monto":"95.20","estado":"aprobado","fecha":"2026-11-25"},"factura":{"numero":"EC-001-001-000104","cliente":"Distribuidora Sierra","empresa":"Sudcorp Ecuador","moneda":"USD","monto":"95.20","estado_anterior":"Pendiente","estado_nuevo":"Pagada","motivo":"","total_cobrado":"95.20","saldo_pendiente":"0.00","exceso":"0.00"},"asiento":[{"cuenta":"1.1.01.05","nombre_cuenta":"Bancos - Fondos en pasarela de pagos","debe":"95.20","haber":"0.00","glosa":"Cobro TX-90013 por pasarela"},{"cuenta":"1.1.02.01","nombre_cuenta":"Cuentas por cobrar clientes","debe":"0.00","haber":"95.20","glosa":"Cancela factura EC-001-001-000104 - Distribuidora Sierra"}],"aviso_id":1}
+HTTP 200
+== Aviso 2 (mismo contenido y firma del 1)
+{"resultado":"Duplicado","motivo":"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T22:45:38+00:00); no se aplica otra vez.","transaccion":"TX-90013","factura":{"numero":"EC-001-001-000104","estado_actual":"Pagada"},"aviso_id":2}
+HTTP 200
+== Aviso 3
+{"resultado":"Rechazado","motivo":"Firma inválida: el HMAC-SHA256 del cuerpo recibido no coincide con X-Firma (contenido alterado o clave distinta)","aviso_id":3}
+HTTP 401
+
+## 3. Servidor detenido y reiniciado (mismo archivo SQLite). Reenvío del Aviso 1:
+{"resultado":"Duplicado","motivo":"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T22:45:38+00:00); no se aplica otra vez.","transaccion":"TX-90013","factura":{"numero":"EC-001-001-000104","estado_actual":"Pagada"},"aviso_id":4}
+HTTP 200
+Estado de EC-001-001-000104 tras el reinicio: Pagada
+
+Bitácora de avisos (avisos.csv):
+id,recibido_en,transaccion,referencia,resultado,motivo,firma_valida,estado_factura_anterior,estado_factura_nuevo
+1,2026-12-10T22:45:38+00:00,TX-90013,EC-001-001-000104,Aceptado,Aviso válido y registrado. Factura EC-001-001-000104: Pendiente -> Pagada.,sí,Pendiente,Pagada
+2,2026-12-10T22:45:38+00:00,TX-90013,EC-001-001-000104,Duplicado,"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T22:45:38+00:00); no se aplica otra vez.",sí,Pagada,Pagada
+3,2026-12-10T22:45:38+00:00,,,Rechazado,Firma inválida: el HMAC-SHA256 del cuerpo recibido no coincide con X-Firma (contenido alterado o clave distinta),no,,
+4,2026-12-10T22:45:50+00:00,TX-90013,EC-001-001-000104,Duplicado,"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T22:45:38+00:00); no se aplica otra vez.",sí,Pagada,Pagada

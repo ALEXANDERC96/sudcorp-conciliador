@@ -1,0 +1,4 @@
+﻿moneda,facturas,total_facturado,total_cobrado,total_comisiones,neto_recibido,saldo_pendiente,exceso_cobrado,pagos_no_aplicados,monto_no_aplicado
+USD,4,4025.70,480.50,48.92,431.58,3545.20,0.00,1,1890.40
+COP,3,17010000.00,28650000.00,859500.00,27790500.00,760000.00,12400000.00,0,0.00
+PEN,3,16790.40,14900.00,447.00,14453.00,1890.40,0.00,1,640.00

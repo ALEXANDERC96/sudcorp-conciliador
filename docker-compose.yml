@@ -1,0 +1,22 @@
+# Levanta la aplicación (API + frontend) y su base de datos SQLite persistente.
+#   1) Copiar .env.example a .env (contiene la clave HMAC de prueba del enunciado)
+#   2) docker compose up -d --build
+#   3) Abrir http://localhost:8000
+services:
+  app:
+    build: .
+    image: sudcorp-conciliador:1.0
+    container_name: sudcorp-conciliador
+    ports:
+      - "8000:8000"
+    environment:
+      # La clave se lee del archivo .env (no versionado) o del entorno del host.
+      SUDCORP_HMAC_SECRET: ${SUDCORP_HMAC_SECRET:?Defina SUDCORP_HMAC_SECRET en el archivo .env (ver .env.example)}
+    volumes:
+      # Volumen con nombre: el archivo /datos/sudcorp.db sobrevive a
+      # docker compose down / up y a reinicios del contenedor.
+      - sudcorp_datos:/datos
+    restart: unless-stopped
+
+volumes:
+  sudcorp_datos:

@@ -1,0 +1,183 @@
+// Cliente HTTP del backend. Todas las rutas viven bajo /api.
+
+export type EstadoFactura = "Pagada" | "Pago parcial" | "Pendiente" | "Pago en exceso" | "Observada";
+
+export interface Factura {
+  factura: string;
+  factura_original: string;
+  empresa: string;
+  pais: string;
+  cliente: string;
+  moneda: string;
+  monto: string;
+  fecha_emision: string;
+  estado: EstadoFactura;
+  motivo: string;
+  notas: string;
+  total_cobrado: string;
+  total_comisiones: string;
+  saldo_pendiente: string;
+  exceso: string;
+  transacciones_aplicadas: string[];
+  transacciones_no_aplicadas: string[];
+}
+
+export interface Pago {
+  id: number;
+  transaccion: string;
+  fecha: string;
+  referencia: string;
+  referencia_original: string;
+  moneda: string;
+  monto: string;
+  estado: "aprobado" | "rechazado" | "reembolso";
+  comision: string;
+  origen: "csv" | "aviso";
+  linea_csv: number | null;
+  aviso_id: number | null;
+  aplicacion?: string;
+}
+
+export interface Totales {
+  moneda: string;
+  facturas: number;
+  facturado: number;
+  cobrado: number;
+  comisiones: number;
+  neto_recibido: number;
+  saldo_pendiente: number;
+  exceso: number;
+  no_aplicado_monto: number;
+  no_aplicado_comisiones: number;
+  no_aplicado_cantidad: number;
+  por_estado: Record<string, number>;
+}
+
+export interface Incidencia {
+  id: number;
+  archivo: string;
+  linea: number | null;
+  severidad: "error" | "advertencia" | "info";
+  codigo: string;
+  mensaje: string;
+  contenido: string;
+}
+
+export interface Lote {
+  id: number;
+  creado_en: string;
+  origen: string;
+  archivo_facturas: string;
+  archivo_pagos: string;
+  facturas_leidas: number;
+  facturas_validas: number;
+  pagos_leidos: number;
+  pagos_validos: number;
+}
+
+export interface Conciliacion {
+  lote: Lote | null;
+  facturas: Factura[];
+  totales: Totales[];
+  no_asociados: Pago[];
+  incidencias: Incidencia[];
+}
+
+export interface LineaAsiento {
+  cuenta: string;
+  nombre_cuenta: string;
+  debe: string;
+  haber: string;
+  glosa: string;
+}
+
+export interface RespuestaAviso {
+  resultado: "Aceptado" | "Duplicado" | "Rechazado";
+  motivo: string;
+  aviso_id?: number;
+  transaccion?: string;
+  factura?: {
+    numero: string;
+    cliente?: string;
+    estado_anterior?: string | null;
+    estado_nuevo?: string;
+    estado_actual?: string | null;
+    total_cobrado?: string;
+    saldo_pendiente?: string;
+    moneda?: string;
+  } | null;
+  asiento?: LineaAsiento[];
+}
+
+export interface Aviso {
+  id: number;
+  recibido_en: string;
+  cuerpo: string;
+  firma_recibida: string;
+  firma_valida: number;
+  transaccion: string | null;
+  referencia: string | null;
+  resultado: RespuestaAviso["resultado"];
+  motivo: string;
+  estado_factura_anterior: string | null;
+  estado_factura_nuevo: string | null;
+  respuesta: RespuestaAviso;
+}
+
+export interface Dashboard {
+  lote: Lote | null;
+  total_facturas: number;
+  por_estado: Record<string, number>;
+  por_empresa: { empresa: string; moneda: string; facturas: number; con_saldo: number }[];
+  totales: Totales[];
+  avisos: Record<string, number>;
+  pagos_no_asociados: number;
+  incidencias: Record<string, number>;
+}
+
+export interface Configuracion {
+  version: string;
+  base_de_datos: string;
+  tamano_bd_bytes: number;
+  clave_hmac_configurada: boolean;
+  variable_clave: string;
+  monedas: string[];
+  conteos: Record<string, number>;
+  cuentas: { clave: string; codigo: string; nombre: string }[];
+}
+
+async function procesar<T>(r: Response): Promise<T> {
+  const texto = await r.text();
+  const datos = texto ? JSON.parse(texto) : null;
+  if (!r.ok) {
+    const detalle = datos?.detail ?? datos?.motivo ?? `Error ${r.status}`;
+    throw new Error(typeof detalle === "string" ? detalle : JSON.stringify(detalle));
+  }
+  return datos as T;
+}
+
+export const api = {
+  get: <T,>(ruta: string) => fetch(`/api${ruta}`).then((r) => procesar<T>(r)),
+  post: <T,>(ruta: string, cuerpo?: unknown) =>
+    fetch(`/api${ruta}`, {
+      method: "POST",
+      headers: cuerpo ? { "Content-Type": "application/json" } : undefined,
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    }).then((r) => procesar<T>(r)),
+  subirCsv: (facturas: File, pagos: File) => {
+    const form = new FormData();
+    form.append("facturas", facturas);
+    form.append("pagos", pagos);
+    return fetch("/api/conciliacion", { method: "POST", body: form }).then((r) => procesar<Conciliacion>(r));
+  },
+  // Envía el aviso EXACTAMENTE como texto: la firma depende de cada byte.
+  enviarAviso: async (cuerpo: string, firma: string) => {
+    const r = await fetch("/api/avisos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Firma": firma },
+      body: cuerpo,
+    });
+    const datos = (await r.json()) as RespuestaAviso;
+    return { status: r.status, datos };
+  },
+};

@@ -1,0 +1,2 @@
+﻿transaccion,fecha,referencia_original,referencia_normalizada,moneda,monto,estado,comision,origen
+TX-90010,2026-11-20,PE-F001-0399,PE-F001-0399,PEN,640.00,aprobado,19.20,csv

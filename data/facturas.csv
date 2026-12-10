@@ -1,0 +1,11 @@
+factura,empresa,pais,cliente,moneda,monto,fecha_emision
+EC-001-001-000101,Sudcorp Ecuador,EC,Alimentos Andinos S.A.,USD,1150.00,2026-11-03
+EC-001-001-000102,Sudcorp Ecuador,EC,Lácteos del Valle Cía. Ltda.,USD,480.50,2026-11-05
+EC-001-001-000103,Sudcorp Ecuador,EC,Panificadora Quito,USD,2300.00,2026-11-10
+EC-001-001-000104,Sudcorp Ecuador,EC,Distribuidora Sierra,USD,95.20,2026-11-12
+CO-FE-2045,Sudcorp Colombia,CO,Frutas del Cauca SAS,COP,3850000,2026-11-04
+CO-FE-2046,Sudcorp Colombia,CO,Café Origen SAS,COP,12400000,2026-11-08
+CO-FE-2047,Sudcorp Colombia,CO,Snacks Bogotá SAS,COP,760000,2026-11-15
+PE-F001-0331,Sudcorp Perú,PE,Conservas del Pacífico SAC,PEN,5200.00,2026-11-06
+PE-F001-0332,Sudcorp Perú,PE,Bebidas Lima SAC,PEN,1890.40,2026-11-11
+PE-F001-0333,Sudcorp Perú,PE,Agroexport Ica SAC,PEN,9700.00,2026-11-18

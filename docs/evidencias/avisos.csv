@@ -1,0 +1,5 @@
+﻿id,recibido_en,transaccion,referencia,resultado,motivo,firma_valida,estado_factura_anterior,estado_factura_nuevo
+1,2026-12-10T23:13:54+00:00,TX-90013,EC-001-001-000104,Aceptado,Aviso válido y registrado. Factura EC-001-001-000104: Pendiente -> Pagada.,sí,Pendiente,Pagada
+2,2026-12-10T23:13:54+00:00,TX-90013,EC-001-001-000104,Duplicado,"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T23:13:54+00:00); no se aplica otra vez.",sí,Pagada,Pagada
+3,2026-12-10T23:13:54+00:00,,,Rechazado,Firma inválida: el HMAC-SHA256 del cuerpo recibido no coincide con X-Firma (contenido alterado o clave distinta),no,,
+4,2026-12-10T23:14:12+00:00,TX-90013,EC-001-001-000104,Duplicado,"La transacción TX-90013 ya fue procesada (un aviso anterior, 2026-12-10T23:13:54+00:00); no se aplica otra vez.",sí,Pagada,Pagada

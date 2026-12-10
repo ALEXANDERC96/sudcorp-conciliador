@@ -1,0 +1,4 @@
+﻿Firma publicada para el Aviso 3: f8013a32cf5950d670224038755a7aa776ab9dfb526c30b54e828ec0467caaf5
+HMAC del cuerpo recibido (monto 76000):  623a231caa46309dce133af55ebafc73abdb4018fbbab58b665a9f95f279ad68 -> coincide: False
+HMAC del mismo cuerpo con monto 760000: f8013a32cf5950d670224038755a7aa776ab9dfb526c30b54e828ec0467caaf5 -> coincide: True
+Conclusión: la firma fue emitida para monto 760000; el cuerpo recibido dice 76000, por lo tanto fue alterado y se rechaza.
