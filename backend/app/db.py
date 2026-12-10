@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS incidencias (
     mensaje    TEXT    NOT NULL,
     contenido  TEXT    NOT NULL DEFAULT ''
 );
+
+-- Tipos de cambio REFERENCIALES (editables) solo para la vista consolidada en USD.
+-- Los totales oficiales siempre se muestran en la moneda de cada factura.
+CREATE TABLE IF NOT EXISTS tipos_cambio (
+    moneda           TEXT PRIMARY KEY,
+    unidades_por_usd TEXT NOT NULL,
+    actualizado_en   TEXT NOT NULL
+);
+INSERT OR IGNORE INTO tipos_cambio (moneda, unidades_por_usd, actualizado_en) VALUES
+    ('USD', '1', datetime('now')),
+    ('COP', '4000', datetime('now')),
+    ('PEN', '3.75', datetime('now'));
 """
 
 

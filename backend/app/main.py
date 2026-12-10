@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from contextlib import asynccontextmanager
+from decimal import Decimal, InvalidOperation
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -18,6 +19,7 @@ from .contabilidad import CUENTAS
 from .db import inicializar_bd, obtener_conexion, transaccion
 from .exportacion import avisos_csv, no_asociados_csv, resultado_csv, totales_csv
 from .lectura_csv import ErrorArchivo
+from .normalizacion import normalizar_moneda
 
 
 @asynccontextmanager
@@ -215,6 +217,39 @@ def ver_configuracion(con=Conexion):
         "conteos": conteos,
         "cuentas": [{"clave": k, "codigo": v[0], "nombre": v[1]} for k, v in CUENTAS.items()],
     }
+
+
+@app.get("/api/tipos-cambio")
+def ver_tipos_cambio(con=Conexion):
+    return [{"moneda": r["moneda"], "unidades_por_usd": float(r["unidades_por_usd"]), "actualizado_en": r["actualizado_en"]}
+            for r in con.execute("SELECT * FROM tipos_cambio ORDER BY moneda = 'USD' DESC, moneda").fetchall()]
+
+
+class TiposCambio(BaseModel):
+    tasas: dict[str, str]
+
+
+@app.put("/api/tipos-cambio")
+def guardar_tipos_cambio(cuerpo: TiposCambio, con=Conexion):
+    """Guarda cuántas unidades de cada moneda equivalen a 1 USD (valores referenciales)."""
+    limpias: dict[str, str] = {}
+    for moneda, valor in cuerpo.tasas.items():
+        try:
+            codigo = normalizar_moneda(moneda)
+            numero = Decimal(str(valor).strip().replace(",", "."))
+        except (ValueError, InvalidOperation):
+            raise HTTPException(422, f"Tipo de cambio inválido para {moneda}: '{valor}'") from None
+        if codigo == "USD":
+            continue  # USD siempre vale 1
+        if not numero.is_finite() or numero <= 0:
+            raise HTTPException(422, f"El tipo de cambio de {codigo} debe ser mayor que cero")
+        limpias[codigo] = str(numero)
+    with transaccion(con):
+        for codigo, valor in limpias.items():
+            con.execute("""INSERT INTO tipos_cambio (moneda, unidades_por_usd, actualizado_en) VALUES (?, ?, datetime('now'))
+                           ON CONFLICT(moneda) DO UPDATE SET unidades_por_usd = excluded.unidades_por_usd,
+                           actualizado_en = excluded.actualizado_en""", (codigo, valor))
+    return ver_tipos_cambio(con)
 
 
 class ConfirmacionReinicio(BaseModel):

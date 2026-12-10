@@ -146,6 +146,12 @@ export interface Configuracion {
   cuentas: { clave: string; codigo: string; nombre: string }[];
 }
 
+export interface TipoCambio {
+  moneda: string;
+  unidades_por_usd: number;
+  actualizado_en: string;
+}
+
 async function procesar<T>(r: Response): Promise<T> {
   const texto = await r.text();
   const datos = texto ? JSON.parse(texto) : null;
@@ -164,6 +170,12 @@ export const api = {
       headers: cuerpo ? { "Content-Type": "application/json" } : undefined,
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
     }).then((r) => procesar<T>(r)),
+  guardarTiposCambio: (tasas: Record<string, string>) =>
+    fetch("/api/tipos-cambio", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tasas }),
+    }).then((r) => procesar<TipoCambio[]>(r)),
   subirCsv: (facturas: File, pagos: File) => {
     const form = new FormData();
     form.append("facturas", facturas);

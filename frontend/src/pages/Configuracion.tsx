@@ -1,5 +1,5 @@
-import { Fragment, useState } from "react";
-import { api, type Configuracion as DatosConfig } from "../api";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { api, type Configuracion as DatosConfig, type TipoCambio } from "../api";
 import { Mensaje, useDatos } from "../components/Comunes";
 
 const REGLAS = [
@@ -11,6 +11,52 @@ const REGLAS = [
   "Una fila partida en dos líneas (como al copiar desde un PDF) se une si así completa las columnas esperadas, con advertencia.",
   "Una transacción repetida e idéntica se cuenta una sola vez; si se repite con datos distintos se conserva la primera y se informa como error.",
 ];
+
+function FormTiposCambio() {
+  const { datos, error } = useDatos(() => api.get<TipoCambio[]>("/tipos-cambio"));
+  const [valores, setValores] = useState<Record<string, string>>({});
+  const [estado, setEstado] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (datos) setValores(Object.fromEntries(datos.filter((t) => t.moneda !== "USD").map((t) => [t.moneda, String(t.unidades_por_usd)])));
+  }, [datos]);
+
+  const guardar = async (e: FormEvent) => {
+    e.preventDefault();
+    setGuardando(true); setEstado(null);
+    try {
+      await api.guardarTiposCambio(valores);
+      setEstado({ tipo: "ok", texto: "Tipos de cambio guardados. La vista en USD de los totales ya usa estos valores." });
+    } catch (err) {
+      setEstado({ tipo: "error", texto: (err as Error).message });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <form className="tarjeta bloque" onSubmit={guardar}>
+      <h2>Tipos de cambio referenciales</h2>
+      <p className="nota">
+        Unidades de cada moneda por 1 USD. Solo se usan para la vista “Dólares (USD)” y el consolidado del grupo; la conciliación
+        y los totales oficiales siempre van en la moneda de cada factura. Son valores de referencia: actualícelos con la cotización del día.
+      </p>
+      {error && <Mensaje tipo="error">{error}</Mensaje>}
+      <div className="filtros">
+        {Object.keys(valores).map((m) => (
+          <div className="campo" key={m}>
+            <label htmlFor={`tc-${m}`}>1 USD = … {m}</label>
+            <input id={`tc-${m}`} type="text" inputMode="decimal" value={valores[m]}
+              onChange={(e) => setValores({ ...valores, [m]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <button className="boton" type="submit" disabled={guardando || !datos}>{guardando ? "Guardando…" : "Guardar tipos de cambio"}</button>
+      {estado && <Mensaje tipo={estado.tipo}>{estado.texto}</Mensaje>}
+    </form>
+  );
+}
 
 export default function Configuracion() {
   const { datos, error, recargar } = useDatos(() => api.get<DatosConfig>("/configuracion"));
@@ -63,6 +109,8 @@ export default function Configuracion() {
           <p className="nota">Plan simplificado y ficticio para la prueba; se define en backend/app/contabilidad.py.</p>
         </div>
       </div>
+
+      <FormTiposCambio />
 
       <div className="tarjeta bloque">
         <h2>Reglas de normalización y validación</h2>

@@ -157,6 +157,16 @@ def test_aviso_sin_clave_configurada(cliente, monkeypatch):
     assert cliente.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1}).status_code == 503
 
 
+def test_tipos_cambio_referenciales(cliente):
+    tasas = {t["moneda"]: t["unidades_por_usd"] for t in cliente.get("/api/tipos-cambio").json()}
+    assert tasas["USD"] == 1 and tasas["COP"] > 0 and tasas["PEN"] > 0
+    r = cliente.put("/api/tipos-cambio", json={"tasas": {"COP": "3900,5", "USD": "7"}})
+    tasas = {t["moneda"]: t["unidades_por_usd"] for t in r.json()}
+    assert tasas["COP"] == 3900.5 and tasas["USD"] == 1  # USD no se puede cambiar
+    assert cliente.put("/api/tipos-cambio", json={"tasas": {"PEN": "0"}}).status_code == 422
+    assert cliente.put("/api/tipos-cambio", json={"tasas": {"PEN": "abc"}}).status_code == 422
+
+
 def test_exportar_resultado(cliente):
     cargar(cliente)
     r = cliente.get("/api/exportar/resultado.csv")

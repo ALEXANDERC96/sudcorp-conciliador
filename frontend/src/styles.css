@@ -185,6 +185,12 @@ pre.codigo { background: #1f1748; color: #e9e6ff; padding: 12px 14px; border-rad
   font-size: .8rem; z-index: 50; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.2);
 }
 
+.selector-vista { margin-bottom: 12px; gap: 6px; }
+.segmento { border: 1px solid var(--borde); background: #fff; color: var(--morado); padding: 6px 12px; border-radius: 999px; font: inherit; font-size: .85rem; cursor: pointer; }
+.segmento:hover { border-color: var(--turquesa); }
+.segmento.activo { background: var(--morado); border-color: var(--morado); color: #fff; font-weight: 600; }
+.equiv { display: block; font-weight: 400; color: var(--texto-2); font-size: .78rem; }
+.moneda-card.consolidado { background: #fff; border: 2px solid var(--turquesa); }
 .guia { border-left: 4px solid var(--turquesa); }
 .pasos { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; }
 .pasos li { line-height: 1.45; }
