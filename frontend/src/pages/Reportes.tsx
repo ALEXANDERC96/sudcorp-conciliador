@@ -1,65 +1,163 @@
-import { api, type Conciliacion } from "../api";
-import { Mensaje, SinDatos, TarjetasMoneda, useDatos } from "../components/Comunes";
-import { TablaIncidencias } from "../components/Tablas";
+import { api, type Conciliacion, type Factura, type Pago } from "../api";
+import { BarrasApiladas, BarrasHorizontales } from "../components/Graficos";
+import { Insignia, Mensaje, SinDatos, useDatos } from "../components/Comunes";
 import { descargar, dinero } from "../formato";
 
 const REPORTES = [
-  { archivo: "resultado.csv", titulo: "Resultado de la conciliación", texto: "Una fila por factura: estado, motivo, cobrado, comisiones, saldo, exceso y transacciones aplicadas." },
-  { archivo: "totales_por_moneda.csv", titulo: "Totales por moneda", texto: "Facturado, cobrado, comisiones, neto y saldo pendiente en USD, COP y PEN por separado." },
-  { archivo: "pagos_no_asociados.csv", titulo: "Pagos no asociados", texto: "Pagos cuya referencia no corresponde a ninguna factura." },
-  { archivo: "avisos.csv", titulo: "Bitácora de avisos", texto: "Todos los avisos recibidos con su resultado: aceptado, duplicado o rechazado." },
+  { archivo: "resultado.csv", titulo: "Resultado de la conciliación" },
+  { archivo: "totales_por_moneda.csv", titulo: "Totales por moneda" },
+  { archivo: "pagos_no_asociados.csv", titulo: "Pagos no asociados" },
+  { archivo: "avisos.csv", titulo: "Bitácora de avisos" },
 ];
 
+// Colores de estado (los mismos de las insignias) y de las series validadas.
+const COLOR_ESTADO: Record<string, string> = {
+  Pagada: "var(--ok)", "Pago parcial": "#c98a00", Pendiente: "#8a8fa3", "Pago en exceso": "var(--info)", Observada: "var(--error)",
+};
+const ESTADOS = Object.keys(COLOR_ESTADO);
+const TRAMOS = ["0–30 días", "31–60 días", "61–90 días", "Más de 90 días"];
+
+function diasDesde(fecha: string): number {
+  return Math.max(0, Math.floor((Date.now() - new Date(`${fecha}T00:00:00`).getTime()) / 86_400_000));
+}
+
+function tramo(dias: number): string {
+  return dias <= 30 ? TRAMOS[0] : dias <= 60 ? TRAMOS[1] : dias <= 90 ? TRAMOS[2] : TRAMOS[3];
+}
+
+function agrupar<T>(lista: T[], clave: (x: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of lista) m.set(clave(x), [...(m.get(clave(x)) ?? []), x]);
+  return m;
+}
+
 export default function Reportes() {
-  const { datos, error, cargando } = useDatos(() => api.get<Conciliacion>("/conciliacion"));
+  const { datos, error, cargando } = useDatos(() =>
+    Promise.all([api.get<Conciliacion>("/conciliacion"), api.get<Pago[]>("/pagos")]).then(([c, p]) => ({ ...c, pagos: p })));
   if (error) return <Mensaje tipo="error">{error}</Mensaje>;
   if (cargando || !datos) return <p>Cargando…</p>;
 
-  // Resumen por empresa calculado desde las facturas devueltas por la API.
-  const porEmpresa = new Map<string, { empresa: string; moneda: string; facturado: number; cobrado: number; saldo: number; n: number }>();
-  for (const f of datos.facturas) {
-    const e = porEmpresa.get(f.empresa) ?? { empresa: f.empresa, moneda: f.moneda, facturado: 0, cobrado: 0, saldo: 0, n: 0 };
-    e.facturado += Number(f.monto); e.cobrado += Number(f.total_cobrado); e.saldo += Number(f.saldo_pendiente); e.n += 1;
-    porEmpresa.set(f.empresa, e);
-  }
+  const facturas = datos.facturas;
+  const porEmpresa = agrupar(facturas, (f) => f.empresa);
+  const conSaldo = facturas.filter((f) => Number(f.saldo_pendiente) > 0);
+
+  // 1. % cobrado por empresa (en porcentaje para poder comparar monedas distintas).
+  const filasCobro = [...porEmpresa.entries()].map(([empresa, fs]) => {
+    const moneda = fs[0].moneda;
+    const facturado = fs.reduce((s, f) => s + Number(f.monto), 0);
+    const cobrado = fs.reduce((s, f) => s + Math.min(Number(f.total_cobrado), Number(f.monto)), 0);
+    const saldo = fs.reduce((s, f) => s + Number(f.saldo_pendiente), 0);
+    const pc = facturado ? Math.round((cobrado / facturado) * 100) : 0;
+    return {
+      etiqueta: `${empresa} (${moneda})`,
+      pie: `${pc} % cobrado`,
+      segmentos: [
+        { nombre: "Cobrado", valor: cobrado, color: "var(--serie-a)", detalle: dinero(cobrado, moneda) },
+        { nombre: "Saldo pendiente", valor: saldo, color: "var(--serie-b)", detalle: dinero(saldo, moneda) },
+      ],
+    };
+  });
+
+  // 2. Estados por empresa (cantidad de facturas).
+  const filasEstados = [...porEmpresa.entries()].map(([empresa, fs]) => ({
+    etiqueta: empresa,
+    pie: `${fs.length} factura(s)`,
+    segmentos: ESTADOS.map((e) => {
+      const n = fs.filter((f) => f.estado === e).length;
+      return { nombre: e, valor: n, color: COLOR_ESTADO[e], detalle: `${n} factura(s)` };
+    }),
+  }));
+
+  // 3. Antigüedad del saldo pendiente, por moneda y tramo de días desde la emisión.
+  const porMoneda = agrupar(conSaldo, (f) => f.moneda);
+
+  // 4. Comisiones como % del monto bruto de los pagos aprobados aplicados, por moneda.
+  //    (Se usa el bruto y no el cobrado neto: un reembolso no devuelve la comisión.)
+  const aprobados = datos.pagos.filter((p) => p.estado === "aprobado" && p.aplicacion === "Aplicado");
+  const comisiones = [...agrupar(aprobados, (p) => p.moneda).entries()].map(([moneda, ps]) => {
+    const bruto = ps.reduce((s, p) => s + Number(p.monto), 0);
+    const com = ps.reduce((s, p) => s + Number(p.comision), 0);
+    return { etiqueta: moneda, valor: bruto ? Math.round((com / bruto) * 1000) / 10 : 0 };
+  });
+
+  // 5. Facturas con mayor saldo pendiente (en % de su monto, para no mezclar monedas).
+  const top: Factura[] = [...conSaldo].sort((a, b) => Number(b.saldo_pendiente) / Number(b.monto) - Number(a.saldo_pendiente) / Number(a.monto)
+    || diasDesde(a.fecha_emision) - diasDesde(b.fecha_emision)).slice(0, 6);
 
   return (
     <>
       <h1>Reportes</h1>
-      <p className="sub">Descargas en CSV (UTF-8, separador coma, punto decimal) generadas en el momento desde la base de datos.</p>
-      <div className="rejilla r-2">
-        {REPORTES.map((r) => (
-          <div className="tarjeta" key={r.archivo}>
-            <h3>{r.titulo}</h3>
-            <p className="nota">{r.texto}</p>
-            <button className="boton" type="button" onClick={() => descargar(r.archivo)}>Descargar {r.archivo}</button>
-          </div>
-        ))}
+      <p className="sub">Análisis de la cartera conciliada. Los montos van siempre en la moneda de cada empresa; donde se comparan empresas se usa el porcentaje.</p>
+
+      <div className="tarjeta descargas">
+        <b>Descargas CSV</b>
+        <div className="acciones">
+          {REPORTES.map((r) => (
+            <button key={r.archivo} className="boton sec peq" type="button" onClick={() => descargar(r.archivo)} title={r.archivo}>⬇ {r.titulo}</button>
+          ))}
+        </div>
       </div>
 
-      {datos.facturas.length === 0 ? <div className="bloque"><SinDatos /></div> : (
+      {facturas.length === 0 ? <div className="bloque"><SinDatos /></div> : (
         <>
-          <div className="bloque">
-            <h2>Totales por moneda</h2>
-            <TarjetasMoneda totales={datos.totales} />
-          </div>
-          <div className="bloque">
-            <h2>Resumen por empresa</h2>
-            <div className="tabla-envoltura">
-              <table>
-                <thead><tr><th>Empresa</th><th>Moneda</th><th className="num">Facturas</th><th className="num">Facturado</th><th className="num">Cobrado</th><th className="num">Saldo pendiente</th></tr></thead>
-                <tbody>
-                  {[...porEmpresa.values()].map((e) => (
-                    <tr key={e.empresa}><td>{e.empresa}</td><td>{e.moneda}</td><td className="num">{e.n}</td>
-                      <td className="num">{dinero(e.facturado, e.moneda)}</td><td className="num">{dinero(e.cobrado, e.moneda)}</td><td className="num">{dinero(e.saldo, e.moneda)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="rejilla r-2 bloque">
+            <div className="tarjeta">
+              <h3>Avance de cobro por empresa</h3>
+              <BarrasApiladas porcentaje filas={filasCobro}
+                leyenda={[{ nombre: "Cobrado", color: "var(--serie-a)" }, { nombre: "Saldo pendiente", color: "var(--serie-b)" }]} />
+            </div>
+            <div className="tarjeta">
+              <h3>Estado de las facturas por empresa</h3>
+              <BarrasApiladas filas={filasEstados} leyenda={ESTADOS.map((e) => ({ nombre: e, color: COLOR_ESTADO[e] }))} />
             </div>
           </div>
-          <div className="bloque">
-            <h2>Validación del último lote</h2>
-            <TablaIncidencias incidencias={datos.incidencias} />
+
+          <div className="tarjeta bloque">
+            <h3>Antigüedad del saldo pendiente</h3>
+            <p className="nota">Días transcurridos desde la emisión de cada factura con saldo, agrupados por tramo. Ayuda a priorizar la cobranza.</p>
+            {porMoneda.size === 0 ? <p className="nota">No hay saldos pendientes.</p> : (
+              <div className="rejilla r-3">
+                {[...porMoneda.entries()].map(([moneda, fs]) => (
+                  <div key={moneda}>
+                    <h3>{moneda} · {dinero(fs.reduce((s, f) => s + Number(f.saldo_pendiente), 0), moneda)}</h3>
+                    <BarrasHorizontales unidad={moneda} formato={(n) => dinero(n, moneda)} datos={TRAMOS.map((t) => ({
+                      etiqueta: t,
+                      valor: Math.round(fs.filter((f) => tramo(diasDesde(f.fecha_emision)) === t).reduce((s, f) => s + Number(f.saldo_pendiente), 0)),
+                    }))} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rejilla r-2 bloque">
+            <div className="tarjeta">
+              <h3>Comisiones de la pasarela sobre lo cobrado</h3>
+              <p className="nota">Comisión cobrada por la pasarela como porcentaje del monto bruto de los pagos aprobados.</p>
+              {comisiones.length === 0 ? <p className="nota">Aún no hay cobros.</p> : <BarrasHorizontales unidad="% del cobrado" formato={(n) => `${n.toLocaleString("es-EC")} %`} datos={comisiones} />}
+            </div>
+            <div className="tarjeta">
+              <h3>Facturas que requieren seguimiento</h3>
+              <p className="nota">Con mayor proporción de saldo pendiente y más antigüedad.</p>
+              {top.length === 0 ? <p className="nota">No hay saldos pendientes.</p> : (
+                <div className="tabla-envoltura">
+                  <table>
+                    <thead><tr><th>Factura</th><th>Estado</th><th className="num">Saldo</th><th className="num">Días</th></tr></thead>
+                    <tbody>
+                      {top.map((f) => (
+                        <tr key={f.factura}>
+                          <td><span className="mono">{f.factura}</span><div className="nota">{f.cliente}</div></td>
+                          <td><Insignia texto={f.estado} /></td>
+                          <td className="num">{dinero(f.saldo_pendiente, f.moneda)}
+                            <div className="mini-barra"><span style={{ width: `${(Number(f.saldo_pendiente) / Number(f.monto)) * 100}%` }} /></div></td>
+                          <td className="num">{diasDesde(f.fecha_emision)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}

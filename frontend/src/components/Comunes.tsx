@@ -93,6 +93,7 @@ export function TarjetasMoneda({ totales }: { totales: Totales[] }) {
   const valor = (t: Totales, clave: keyof Totales) => {
     const local = t[clave] as number;
     const usd = verUsd ? aUsd(local, t.moneda) : null;
+    if (vista === "usd" && t.moneda === "USD") return dinero(local, "USD");
     if (vista === "usd") return usd === null ? "Sin tipo de cambio" : `≈ ${dinero(usd, "USD")}`;
     return (
       <>
