@@ -184,7 +184,10 @@ Reenviar el Aviso 1: debe responder `Duplicado`, y el Dashboard debe mostrar los
 * Pagos sin factura; totales por moneda sin mezclar (cobrado, comisiones, saldo pendiente, neto, exceso y no aplicado).
 * Exportación de `resultado.csv`, `pagos_no_asociados.csv`, `totales_por_moneda.csv` y `avisos.csv`.
 * Endpoint de avisos con HMAC-SHA256 sobre el cuerpo crudo, comparación en tiempo constante, clave desde variable de entorno, resultados Aceptado/Duplicado/Rechazado, actualización del estado de la factura, asiento contable que cuadra y bitácora persistente de cada aviso.
-* Dashboard con KPIs y gráficos; pantallas de Facturas (filtros y detalle con pagos y asientos), Pagos (filtros y tratamiento de cada pago), Reportes y Configuración (estado de la clave, plan de cuentas, reglas y reinicio de datos con confirmación).
+* Dashboard con KPIs y gráficos; pantallas de Facturas (filtros y detalle con pagos y asientos), Pagos (filtros y tratamiento de cada pago) y Configuración (estado de la clave, plan de cuentas, tipos de cambio, reglas y reinicio de datos con confirmación).
+* Totales por moneda con selector **Moneda local / Dólares (USD) / Ambas**. La vista en USD usa tipos de cambio **referenciales** editables en Configuración y muestra un consolidado del grupo. Los totales oficiales siguen en la moneda de cada factura.
+* Avisos de pago con guía de uso, botón para probar los 3 avisos del enunciado en orden, copia del comando curl y resaltado del aviso nuevo en la bitácora.
+* Reportes gráficos: avance de cobro por empresa (en %), estados por empresa, antigüedad del saldo pendiente por tramos, comisiones sobre el monto bruto aprobado, facturas que requieren seguimiento y descargas CSV.
 * Dockerfile multietapa, `docker-compose.yml` con volumen persistente y healthcheck, y usuario sin privilegios en el contenedor.
 
 **Pendientes o fuera de alcance**

@@ -56,4 +56,5 @@ Nunca se suman montos de monedas distintas. Para USD, COP y PEN por separado:
 | Aviso válido de pago `rechazado` | Se registra la transacción (para detectar duplicados), resultado *Aceptado*, sin asiento y sin efecto en el cobrado. |
 | Aviso de una referencia inexistente | *Aceptado*; el pago queda “sin factura” y el asiento va a “Cobros por identificar”. |
 | Nueva carga de CSV | Reemplaza facturas y pagos del CSV anterior; conserva los pagos recibidos por aviso. Si el CSV trae una transacción ya recibida por aviso, no se cuenta dos veces. |
+| Vista en dólares | El enunciado pide totales por moneda sin mezclarlas, y así se calculan y exportan. La vista “Dólares (USD)” y el consolidado son una ayuda visual con tipos de cambio referenciales (tabla `tipos_cambio`, editable en Configuración; valores iniciales 1 USD = 4000 COP y 3,75 PEN). No modifican la conciliación ni `resultado.csv`. |
 | Comisión en el asiento | Los avisos del enunciado no traen comisión; si un aviso trae `comision`, se registra como gasto y el banco por el neto. |
