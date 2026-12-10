@@ -185,5 +185,11 @@ pre.codigo { background: #1f1748; color: #e9e6ff; padding: 12px 14px; border-rad
   font-size: .8rem; z-index: 50; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.2);
 }
 
+.guia { border-left: 4px solid var(--turquesa); }
+.pasos { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; }
+.pasos li { line-height: 1.45; }
+tr.nuevo td { background: #e1f4f4 !important; }
+.etiqueta-nuevo { display: inline-block; margin-left: 6px; background: var(--turquesa); color: #fff; font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+
 .modal-velo { position: fixed; inset: 0; background: rgba(20,14,50,.5); display: grid; place-items: center; z-index: 60; padding: 16px; }
 .modal { background: #fff; border-radius: 12px; padding: 22px; max-width: 460px; width: 100%; }

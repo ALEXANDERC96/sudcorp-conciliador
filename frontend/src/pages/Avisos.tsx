@@ -60,12 +60,36 @@ export default function Avisos() {
   const [respuesta, setRespuesta] = useState<{ status: number; datos: RespuestaAviso } | null>(null);
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<number | null>(null);
+  const [nuevos, setNuevos] = useState<number[]>([]);
+  const [prueba, setPrueba] = useState<{ nombre: string; status: number; datos: RespuestaAviso }[] | null>(null);
+  const [copiado, setCopiado] = useState(false);
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
-    setEnviando(true); setErrorEnvio(null);
+    setEnviando(true); setErrorEnvio(null); setPrueba(null);
     try {
-      setRespuesta(await api.enviarAviso(cuerpo, firma.trim()));
+      const r = await api.enviarAviso(cuerpo, firma.trim());
+      setRespuesta(r);
+      setNuevos(r.datos.aviso_id ? [r.datos.aviso_id] : []);
+      recargar();
+    } catch (err) {
+      setErrorEnvio((err as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  // Envía los 3 avisos del enunciado, uno tras otro y en orden, al endpoint real.
+  const probarEnunciado = async () => {
+    setEnviando(true); setErrorEnvio(null); setRespuesta(null);
+    try {
+      const resultados = [];
+      for (const ej of EJEMPLOS) {
+        const r = await api.enviarAviso(ej.cuerpo, ej.firma);
+        resultados.push({ nombre: ej.nombre, ...r });
+      }
+      setPrueba(resultados);
+      setNuevos(resultados.map((r) => r.datos.aviso_id ?? 0));
       recargar();
     } catch (err) {
       setErrorEnvio((err as Error).message);
@@ -75,12 +99,33 @@ export default function Avisos() {
   };
 
   const origen = window.location.origin;
+  const curl = `curl -X POST ${origen}/api/avisos -H "Content-Type: application/json" -H "X-Firma: ${firma.trim()}" --data-binary @aviso.json`;
+  const copiarCurl = async () => {
+    await navigator.clipboard.writeText(curl);
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2000);
+  };
   return (
     <>
       <h1>Avisos de pago</h1>
       <p className="sub">Endpoint <span className="mono">POST {origen}/api/avisos</span> con el JSON en el cuerpo y la firma HMAC-SHA256 en el encabezado <span className="mono">X-Firma</span>.</p>
 
-      <div className="rejilla r-2">
+      <div className="tarjeta guia">
+        <h2>Cómo funciona</h2>
+        <ol className="pasos">
+          <li><b>La pasarela envía el aviso.</b> En producción la pasarela llama sola al endpoint. Aquí puede simularlo: pegue el JSON exactamente como llega y la firma del encabezado <span className="mono">X-Firma</span>, o cargue uno de los avisos del enunciado.</li>
+          <li><b>El servidor valida.</b> Recalcula la firma HMAC-SHA256 con la clave secreta (que solo él conoce) y la compara. Luego revisa si la transacción ya se procesó antes.</li>
+          <li><b>Responde y registra.</b> La respuesta aparece a la derecha: <i>Aceptado</i> (con el nuevo estado de la factura y el asiento contable), <i>Duplicado</i> o <i>Rechazado</i>. Cada aviso, sea cual sea el resultado, queda en la <b>bitácora</b> de abajo, resaltado como nuevo.</li>
+        </ol>
+        <div className="acciones">
+          <button className="boton" type="button" disabled={enviando} onClick={probarEnunciado}>
+            {enviando ? "Enviando…" : "Probar los 3 avisos del enunciado en orden"}
+          </button>
+          <span className="nota">Si ya se enviaron antes, el Aviso 1 responderá Duplicado: la transacción no se aplica dos veces.</span>
+        </div>
+      </div>
+
+      <div className="rejilla r-2 bloque">
         <form className="tarjeta" onSubmit={enviar}>
           <h2>Enviar un aviso al endpoint</h2>
           <p className="nota">El formulario envía el texto tal cual (cada espacio cuenta para la firma). La clave secreta solo la conoce el servidor.</p>
@@ -103,9 +148,23 @@ export default function Avisos() {
 
         <div className="tarjeta">
           <h2>Respuesta del servidor</h2>
-          {respuesta ? <Respuesta r={respuesta.datos} status={respuesta.status} /> : <p className="nota">Envíe un aviso para ver aquí el resultado, el nuevo estado de la factura y el asiento contable.</p>}
-          <h3 style={{ marginTop: 16 }}>Equivalente con curl</h3>
-          <pre className="codigo">{`curl -X POST ${origen}/api/avisos -H "Content-Type: application/json" -H "X-Firma: ${firma.trim()}" --data-binary @aviso.json`}</pre>
+          {respuesta && <Respuesta r={respuesta.datos} status={respuesta.status} />}
+          {prueba && (
+            <div className="rejilla" style={{ gap: 10 }}>
+              {prueba.map((p) => (
+                <div key={p.nombre}>
+                  <h3>{p.nombre}</h3>
+                  <Respuesta r={p.datos} status={p.status} />
+                </div>
+              ))}
+            </div>
+          )}
+          {!respuesta && !prueba && <p className="nota">Envíe un aviso para ver aquí el resultado, el nuevo estado de la factura y el asiento contable.</p>}
+          <div className="acciones" style={{ justifyContent: "space-between", marginTop: 16, marginBottom: 6 }}>
+            <h3 style={{ margin: 0 }}>Equivalente con curl</h3>
+            <button className="boton sec peq" type="button" onClick={copiarCurl}>{copiado ? "Copiado ✓" : "Copiar comando"}</button>
+          </div>
+          <pre className="codigo">{curl}</pre>
         </div>
       </div>
 
@@ -123,8 +182,8 @@ export default function Avisos() {
               <tbody>
                 {datos.map((a) => (
                   <Fragment key={a.id}>
-                    <tr>
-                      <td>{a.id}</td><td className="nowrap">{fechaHora(a.recibido_en)}</td><td className="mono">{a.transaccion ?? "—"}</td>
+                    <tr className={nuevos.includes(a.id) ? "nuevo" : ""}>
+                      <td>{a.id}{nuevos.includes(a.id) && <span className="etiqueta-nuevo">Nuevo</span>}</td><td className="nowrap">{fechaHora(a.recibido_en)}</td><td className="mono">{a.transaccion ?? "—"}</td>
                       <td className="mono">{a.referencia ?? "—"}</td><td>{a.firma_valida ? "Válida" : "Inválida"}</td>
                       <td><Insignia texto={a.resultado} /></td><td>{a.motivo}</td>
                       <td><button className="boton sec peq" type="button" onClick={() => setAbierto(abierto === a.id ? null : a.id)}>{abierto === a.id ? "Ocultar" : "Ver"}</button></td>
