@@ -38,7 +38,7 @@ export default function Conciliacion() {
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
-    if (!facturas || !pagos) { setError("Seleccione ambos archivos: facturas.csv y pagos.csv."); return; }
+    if (!facturas || !pagos) { setError("Seleccione ambos archivos CSV: el de facturas y el de pagos."); return; }
     ejecutar(() => api.subirCsv(facturas, pagos), "Conciliación realizada con los archivos cargados.");
   };
 
@@ -53,8 +53,8 @@ export default function Conciliacion() {
       <form className="tarjeta" onSubmit={enviar}>
         <h2>Cargar archivos</h2>
         <div className="rejilla r-2">
-          <SelectorArchivo etiqueta="facturas.csv" archivo={facturas} onCambio={setFacturas} />
-          <SelectorArchivo etiqueta="pagos.csv" archivo={pagos} onCambio={setPagos} />
+          <SelectorArchivo etiqueta="Facturas" archivo={facturas} onCambio={setFacturas} />
+          <SelectorArchivo etiqueta="Pagos" archivo={pagos} onCambio={setPagos} />
         </div>
         <p className="nota">
           Columnas esperadas — facturas: factura, empresa, pais, cliente, moneda, monto, fecha_emision · pagos: transaccion, fecha,
