@@ -282,3 +282,19 @@ def test_exportar_resultado(cliente):
     texto = r.content.decode("utf-8-sig")
     assert texto.splitlines()[0].startswith("factura,empresa,pais,cliente,moneda,monto")
     assert len(texto.strip().splitlines()) == 11
+
+
+def test_datos_iniciales_al_arrancar(tmp_path, monkeypatch):
+    """Con SUDCORP_CARGAR_DATOS_INICIALES=1 la base vacía arranca conciliada, y no se recarga si ya hay datos."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "inicial.db")
+    monkeypatch.setattr(config, "CARGAR_DATOS_INICIALES", True)
+    monkeypatch.setenv("SUDCORP_HMAC_SECRET", CLAVE)
+    from app.main import app
+    with TestClient(app) as c:
+        datos = c.get("/api/conciliacion").json()
+        assert datos["lote"]["origen"] == "ejemplo"
+        assert len(datos["facturas"]) == 10
+        assert c.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1}).json()["resultado"] == "Aceptado"
+    with TestClient(app) as c:  # segundo arranque: conserva el aviso, no vuelve a importar
+        assert c.post("/api/avisos", content=AVISO1, headers={"X-Firma": FIRMA1}).json()["resultado"] == "Duplicado"
+        assert c.get("/api/conciliacion").json()["lote"]["id"] == 1

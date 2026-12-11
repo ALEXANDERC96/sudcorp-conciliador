@@ -14,6 +14,8 @@ services:
       SUDCORP_HMAC_SECRET: ${SUDCORP_HMAC_SECRET:?Defina SUDCORP_HMAC_SECRET en el archivo .env (ver .env.example)}
       # Zona horaria para la fecha "hoy" de los vencimientos (Ecuador, Colombia y Perú: UTC-5).
       TZ: ${TZ_APP:-America/Guayaquil}
+      # Con la base vacía, al arrancar concilia data/facturas.csv y data/pagos.csv (0 = arrancar sin datos).
+      SUDCORP_CARGAR_DATOS_INICIALES: ${SUDCORP_CARGAR_DATOS_INICIALES:-1}
     volumes:
       # Volumen con nombre: el archivo /datos/sudcorp.db sobrevive a
       # docker compose down / up y a reinicios del contenedor.

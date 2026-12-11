@@ -19,6 +19,10 @@ FRONTEND_DIST = Path(os.environ.get("SUDCORP_FRONTEND_DIST", str(PROYECTO_DIR / 
 # Carpeta con facturas.csv y pagos.csv del enunciado (botón "Usar datos del enunciado").
 DATOS_EJEMPLO_DIR = Path(os.environ.get("SUDCORP_DATOS_EJEMPLO", str(PROYECTO_DIR / "data")))
 
+# Si vale 1, al arrancar con la base vacía (sin ningún lote) se concilian los CSV
+# del enunciado, para que la aplicación se abra con datos. docker-compose lo activa.
+CARGAR_DATOS_INICIALES = os.environ.get("SUDCORP_CARGAR_DATOS_INICIALES", "0") == "1"
+
 NOMBRE_VARIABLE_CLAVE = "SUDCORP_HMAC_SECRET"
 
 # Tamaño máximo aceptado para el cuerpo de un aviso (protección básica).

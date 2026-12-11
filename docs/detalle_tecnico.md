@@ -81,6 +81,8 @@ Resultado obtenido: `18 passed`. Cubren los estados y totales con los datos del 
 
 ### Cargar los CSV (Parte 1)
 
+Con Docker, la primera vez que arranca con la base vacía la aplicación concilia sola `data/facturas.csv` y `data/pagos.csv` (variable `SUDCORP_CARGAR_DATOS_INICIALES=1` en `docker-compose.yml`; con `0` arranca vacía). Si la base ya tiene algún lote no se vuelve a cargar, así que los avisos recibidos se conservan entre reinicios. Después de **Reiniciar datos** en Configuración, el siguiente arranque vuelve a cargar los CSV.
+
 1. Ir a **Conciliación**.
 2. Elegir `facturas.csv` y `pagos.csv` (los originales del enunciado están en `data/`) y pulsar **Conciliar archivos**. El botón **Usar datos del enunciado** concilia directamente los archivos de `data/`.
 3. Se muestran los totales por moneda (USD, COP y PEN por separado), el estado de cada factura con su motivo, los pagos sin factura y la validación de datos (filas excluidas, advertencias y normalizaciones).

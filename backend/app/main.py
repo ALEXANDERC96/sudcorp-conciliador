@@ -16,7 +16,7 @@ from .conciliacion import (
     totales_por_moneda, ultimo_lote,
 )
 from .contabilidad import CUENTAS
-from .db import inicializar_bd, obtener_conexion, transaccion
+from .db import conectar, inicializar_bd, obtener_conexion, transaccion
 from .exportacion import REPORTES, exportar
 from .formatos import FORMATOS
 from . import vencimientos
@@ -29,7 +29,29 @@ from . import recordatorios
 @asynccontextmanager
 async def ciclo_de_vida(_: FastAPI):
     inicializar_bd()
+    if config.CARGAR_DATOS_INICIALES:
+        cargar_datos_iniciales()
     yield
+
+
+def cargar_datos_iniciales() -> None:
+    """Concilia data/facturas.csv y data/pagos.csv solo si la base no tiene ningún lote.
+
+    Así el revisor abre la aplicación con la conciliación hecha. Si ya hay datos
+    (otra carga, avisos recibidos) no se toca nada.
+    """
+    ruta_f = config.DATOS_EJEMPLO_DIR / "facturas.csv"
+    ruta_p = config.DATOS_EJEMPLO_DIR / "pagos.csv"
+    con = conectar()
+    try:
+        if con.execute("SELECT 1 FROM lotes LIMIT 1").fetchone() or not (ruta_f.exists() and ruta_p.exists()):
+            return
+        importar_lote(con, ruta_f.read_bytes(), ruta_p.read_bytes(), "facturas.csv", "pagos.csv", origen="ejemplo")
+        print("Base vacía: se conciliaron los CSV del enunciado (data/).", flush=True)
+    except ErrorArchivo as e:
+        print(f"No se pudieron cargar los datos iniciales: {e}", flush=True)
+    finally:
+        con.close()
 
 
 app = FastAPI(title="Sudcorp - Conciliador de cobros", version="1.0.0", lifespan=ciclo_de_vida)

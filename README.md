@@ -42,7 +42,7 @@ La primera vez tarda unos minutos: descarga las imágenes base y compila.
 
 | Parte | Qué hacer |
 |---|---|
-| **1. Conciliación** | Menú **Conciliación** → botón **Usar datos del enunciado** (o subir `data/facturas.csv` y `data/pagos.csv`). Muestra el estado de cada factura, los pagos sin factura y los totales por moneda. El botón **CSV** descarga `resultado.csv`. |
+| **1. Conciliación** | Menú **Conciliación**: la conciliación ya aparece hecha, porque al arrancar por primera vez la aplicación carga sola `data/facturas.csv` y `data/pagos.csv`. Muestra el estado de cada factura, los pagos sin factura y los totales por moneda. El botón **CSV** descarga `resultado.csv`. Para repetirla: **Usar datos del enunciado** o subir los archivos. |
 | **2. Avisos de pago** | Menú **Avisos de pago** → botón **Probar los 3 avisos del enunciado en orden**. Resultado esperado: Aviso 1 *Aceptado* (con su asiento contable), Aviso 2 *Duplicado* y Aviso 3 *Rechazado* (firma inválida). |
 | **3 y 4** | [`docs/parte3_infraestructura.md`](docs/parte3_infraestructura.md) y [`docs/parte4_soporte.md`](docs/parte4_soporte.md) |
 | **5. Explicación del código** | [`docs/parte5_explicacion_codigo.md`](docs/parte5_explicacion_codigo.md) |
@@ -57,7 +57,7 @@ También incluye: Dashboard con alertas de vencimiento e intereses, recordatorio
 docker compose down
 ```
 
-Para borrar también los datos: `docker compose down -v`
+Para borrar también los datos: `docker compose down -v`. La próxima vez que se levante, la aplicación vuelve a cargar los CSV del enunciado.
 
 ## Si algo falla
 
