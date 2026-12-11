@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type Configuracion as DatosConfig, type TipoCambio } from "../api";
+import { api, type Configuracion as DatosConfig, type Parametro, type Responsable, type TipoCambio } from "../api";
 import { Mensaje, useDatos } from "../components/Comunes";
 
 const REGLAS = [
@@ -11,6 +11,99 @@ const REGLAS = [
   "Una fila partida en dos líneas (como al copiar desde un PDF) se une si así completa las columnas esperadas, con advertencia.",
   "Una transacción repetida e idéntica se cuenta una sola vez; si se repite con datos distintos se conserva la primera y se informa como error.",
 ];
+
+function FormParametros() {
+  const { datos, error } = useDatos(() => api.get<Parametro[]>("/parametros"));
+  const [valores, setValores] = useState<Record<string, string>>({});
+  const [estado, setEstado] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { if (datos) setValores(Object.fromEntries(datos.map((p) => [p.clave, String(p.valor)]))); }, [datos]);
+
+  const guardar = async (e: FormEvent) => {
+    e.preventDefault();
+    setGuardando(true); setEstado(null);
+    try {
+      await api.put<Parametro[]>("/parametros", { valores });
+      setEstado({ tipo: "ok", texto: "Parámetros guardados. Las alertas, intereses y recordatorios ya usan estos valores." });
+    } catch (err) {
+      setEstado({ tipo: "error", texto: (err as Error).message });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <form className="tarjeta bloque" onSubmit={guardar}>
+      <h2>Vencimientos e intereses por mora</h2>
+      <p className="nota">
+        Los archivos del enunciado no traen fecha de vencimiento: se calcula como emisión + plazo de crédito. Si el CSV de facturas
+        incluye la columna opcional <code>fecha_vencimiento</code>, se usa esa fecha. El interés es simple: saldo × tasa mensual × días vencidos / 30,
+        y se cobra solo cuando los días vencidos superan los días de gracia. Es informativo: no cambia el estado de conciliación.
+      </p>
+      {error && <Mensaje tipo="error">{error}</Mensaje>}
+      <div className="filtros">
+        {(datos ?? []).map((p) => (
+          <div className="campo" key={p.clave} style={{ minWidth: 220 }}>
+            <label htmlFor={`p-${p.clave}`}>{p.descripcion}</label>
+            <input id={`p-${p.clave}`} type="number" min={p.minimo} max={p.maximo} step={p.entero ? 1 : 0.1}
+              value={valores[p.clave] ?? ""} onChange={(e) => setValores({ ...valores, [p.clave]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <button className="boton" type="submit" disabled={guardando || !datos}>{guardando ? "Guardando…" : "Guardar parámetros"}</button>
+      {estado && <Mensaje tipo={estado.tipo}>{estado.texto}</Mensaje>}
+    </form>
+  );
+}
+
+function FormResponsables() {
+  const { datos, error, recargar } = useDatos(() => api.get<Responsable[]>("/responsables"));
+  const [edicion, setEdicion] = useState<Record<string, Responsable>>({});
+  const [estado, setEstado] = useState<Record<string, { tipo: "ok" | "error"; texto: string }>>({});
+  useEffect(() => { if (datos) setEdicion(Object.fromEntries(datos.map((r) => [r.empresa, r]))); }, [datos]);
+
+  const guardar = async (empresa: string) => {
+    try {
+      await api.put<Responsable>("/responsables", edicion[empresa]);
+      setEstado({ ...estado, [empresa]: { tipo: "ok", texto: "Guardado" } });
+      recargar();
+    } catch (err) {
+      setEstado({ ...estado, [empresa]: { tipo: "error", texto: (err as Error).message } });
+    }
+  };
+  const campo = (empresa: string, clave: keyof Responsable, etiqueta: string, ejemplo: string) => (
+    <div className="campo">
+      <label htmlFor={`r-${empresa}-${clave}`}>{etiqueta}</label>
+      <input id={`r-${empresa}-${clave}`} type="text" placeholder={ejemplo} value={String(edicion[empresa]?.[clave] ?? "")}
+        onChange={(e) => setEdicion({ ...edicion, [empresa]: { ...edicion[empresa], [clave]: e.target.value } })} />
+    </div>
+  );
+
+  return (
+    <div className="tarjeta bloque">
+      <h2>Responsables de pagos por empresa</h2>
+      <p className="nota">Destinatarios de los recordatorios de pago (Dashboard → Recordatorios → Recordatorios de pago). Los contactos de clientes se guardan solos al enviar un recordatorio de cobro.</p>
+      {error && <Mensaje tipo="error">{error}</Mensaje>}
+      {datos && datos.length === 0 && <p className="nota">Cargue facturas para ver las empresas.</p>}
+      {(datos ?? []).map((r) => (
+        <div key={r.empresa} className="responsable">
+          <h3>{r.empresa} {r.pais && <span className="codigo-pais">{r.pais}</span>} {!r.guardado && <span className="nota">· sin configurar</span>}</h3>
+          <div className="filtros">
+            {campo(r.empresa, "nombre", "Nombre", "Ej. Tesorería Quito")}
+            {campo(r.empresa, "cargo", "Cargo", "Responsable de cobranzas y tesorería")}
+            {campo(r.empresa, "correo", "Correo", "tesoreria@empresa.com")}
+            {campo(r.empresa, "telefono", "WhatsApp", "+593991234567")}
+            {campo(r.empresa, "teams", "Usuario de Teams", "tesoreria@empresa.com")}
+          </div>
+          <div className="acciones">
+            <button type="button" className="boton sec peq" onClick={() => guardar(r.empresa)}>Guardar responsable</button>
+            {estado[r.empresa] && <span className={estado[r.empresa].tipo === "ok" ? "txt-ok" : "txt-error"}>{estado[r.empresa].texto}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function FormTiposCambio() {
   const { datos, error } = useDatos(() => api.get<TipoCambio[]>("/tipos-cambio"));
@@ -109,6 +202,10 @@ export default function Configuracion() {
           <p className="nota">Plan simplificado y ficticio para la prueba; se define en backend/app/contabilidad.py.</p>
         </div>
       </div>
+
+      <FormParametros />
+
+      <FormResponsables />
 
       <FormTiposCambio />
 

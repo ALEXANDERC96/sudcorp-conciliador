@@ -1,5 +1,6 @@
 import type { Factura, Incidencia, Pago } from "../api";
-import { dinero } from "../formato";
+import { dinero, fecha } from "../formato";
+import { InsigniaAlerta } from "./Alertas";
 import { EtiquetaPais, Insignia } from "./Comunes";
 
 export function TablaFacturas({ facturas, seleccionada, onSeleccionar }: {
@@ -12,7 +13,7 @@ export function TablaFacturas({ facturas, seleccionada, onSeleccionar }: {
         <thead>
           <tr>
             <th>Factura</th><th>País</th><th>Empresa / cliente</th><th>Moneda</th><th className="num">Monto</th>
-            <th className="num">Cobrado</th><th className="num">Comisiones</th><th className="num">Saldo</th><th>Estado</th>
+            <th className="num">Cobrado</th><th className="num">Comisiones</th><th className="num">Saldo</th><th>Vencimiento</th><th>Estado</th>
           </tr>
         </thead>
         <tbody>
@@ -26,7 +27,9 @@ export function TablaFacturas({ facturas, seleccionada, onSeleccionar }: {
               <td className="num">{dinero(f.monto, f.moneda)}</td>
               <td className="num">{dinero(f.total_cobrado, f.moneda)}</td>
               <td className="num">{dinero(f.total_comisiones, f.moneda)}</td>
-              <td className="num">{dinero(f.saldo_pendiente, f.moneda)}{Number(f.exceso) > 0 && <div className="nota">Exceso {dinero(f.exceso, f.moneda)}</div>}</td>
+              <td className="num">{dinero(f.saldo_pendiente, f.moneda)}{Number(f.exceso) > 0 && <div className="nota">Exceso {dinero(f.exceso, f.moneda)}</div>}
+                {Number(f.interes) > 0 && <div className="nota txt-error">+ intereses {dinero(f.interes, f.moneda)}</div>}</td>
+              <td className="nowrap">{fecha(f.fecha_vencimiento)}{Number(f.saldo_pendiente) > 0 && <div><InsigniaAlerta f={f} /></div>}</td>
               <td>
                 <Insignia texto={f.estado} />
                 {f.motivo && <div className="motivo">{f.motivo}</div>}

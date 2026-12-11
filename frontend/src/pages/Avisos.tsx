@@ -1,7 +1,8 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { api, type Aviso, type LineaAsiento, type RespuestaAviso } from "../api";
 import { EtiquetaPais, FiltroPais, Insignia, Mensaje, porPais, useDatos } from "../components/Comunes";
-import { descargar, dinero, fechaHora } from "../formato";
+import { dinero, fechaHora } from "../formato";
+import { MenuDescarga } from "../components/Descargas";
 
 // Avisos de prueba del enunciado: contenido exacto y firma publicada (no es la clave).
 const AVISO_1 = '{"transaccion":"TX-90013","referencia":"EC-001-001-000104","moneda":"USD","monto":95.20,"estado":"aprobado","fecha":"2026-11-25"}';
@@ -55,7 +56,10 @@ function Respuesta({ r, status }: { r: RespuestaAviso; status?: number }) {
 export default function Avisos() {
   const { datos, error, recargar } = useDatos(() => api.get<Aviso[]>("/avisos"));
   const [paisBitacora, setPaisBitacora] = useState("");
-  const bitacora = porPais(datos ?? [], paisBitacora);
+  const [buscarBitacora, setBuscarBitacora] = useState("");
+  const [resultadoBitacora, setResultadoBitacora] = useState("");
+  const bitacora = porPais(datos ?? [], paisBitacora).filter((a) => (!resultadoBitacora || a.resultado === resultadoBitacora) &&
+    (!buscarBitacora || `${a.transaccion ?? ""} ${a.referencia ?? ""} ${a.motivo}`.toLowerCase().includes(buscarBitacora.toLowerCase())));
   const [cuerpo, setCuerpo] = useState(AVISO_1);
   const [firma, setFirma] = useState(FIRMA_1);
   const [enviando, setEnviando] = useState(false);
@@ -173,18 +177,26 @@ export default function Avisos() {
       <div className="bloque">
         <div className="acciones" style={{ justifyContent: "space-between", marginBottom: 10 }}>
           <h2 style={{ margin: 0 }}>Bitácora de avisos recibidos</h2>
-          <button className="boton sec peq" type="button" onClick={() => descargar("avisos.csv")}>Exportar avisos.csv</button>
+          <MenuDescarga reporte="avisos" titulo="Bitácora" pais={paisBitacora} />
         </div>
         {error && <Mensaje tipo="error">{error}</Mensaje>}
         {datos && datos.length === 0 && <p className="nota">Todavía no se recibe ningún aviso.</p>}
         {datos && datos.length > 0 && (
           <>
             <FiltroPais valor={paisBitacora} onCambiar={setPaisBitacora} lista={datos} />
+            <div className="filtros">
+              <div className="campo"><label htmlFor="b-buscar">Buscar</label>
+                <input id="b-buscar" type="search" placeholder="Transacción, referencia o motivo" value={buscarBitacora} onChange={(e) => setBuscarBitacora(e.target.value)} /></div>
+              <div className="campo"><label htmlFor="b-resultado">Resultado</label>
+                <select id="b-resultado" value={resultadoBitacora} onChange={(e) => setResultadoBitacora(e.target.value)}>
+                  <option value="">Todos</option><option>Aceptado</option><option>Duplicado</option><option>Rechazado</option>
+                </select></div>
+            </div>
             <p className="nota">
               {bitacora.length} aviso(s): {["Aceptado", "Duplicado", "Rechazado"].map((r) => `${bitacora.filter((a) => a.resultado === r).length} ${r.toLowerCase()}(s)`).join(" · ")}.
               {" "}El país se toma de la factura referida (o del prefijo de la referencia).
             </p>
-            {bitacora.length === 0 ? <p className="nota">No hay avisos para el país seleccionado.</p> : (
+            {bitacora.length === 0 ? <p className="nota">No hay avisos para los filtros seleccionados.</p> : (
           <div className="tabla-envoltura">
             <table>
               <thead><tr><th>#</th><th>País</th><th>Recibido</th><th>Transacción</th><th>Referencia</th><th>Firma</th><th>Resultado</th><th>Motivo</th><th></th></tr></thead>

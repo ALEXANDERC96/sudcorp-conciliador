@@ -4,6 +4,8 @@ import { api, type Dashboard as DatosDashboard } from "../api";
 import { BarrasHorizontales, CobradoVsPendiente } from "../components/Graficos";
 import { FiltroPais, Kpi, Mensaje, nombrePais, SinDatos, TarjetasMoneda } from "../components/Comunes";
 import { Recordatorios } from "../components/Recordatorios";
+import { PanelAlertas } from "../components/Alertas";
+import { MenuDescarga } from "../components/Descargas";
 import { fechaHora } from "../formato";
 
 const ESTADOS = ["Pagada", "Pago parcial", "Pendiente", "Pago en exceso", "Observada"];
@@ -45,13 +47,21 @@ export default function Dashboard() {
             <Kpi titulo="Con saldo" valor={(pe["Pendiente"] ?? 0) + (pe["Pago parcial"] ?? 0)} detalle="Pendientes y parciales" />
             <Kpi titulo="Observadas" valor={pe["Observada"] ?? 0} variante={(pe["Observada"] ?? 0) > 0 ? "alerta" : undefined} detalle="Requieren revisión" />
             <Kpi titulo="Pagos sin factura" valor={datos.pagos_no_asociados} variante={datos.pagos_no_asociados > 0 ? "alerta" : undefined} />
+            <Kpi titulo="Alertas de vencimiento" valor={datos.alertas.total}
+              detalle={`${datos.alertas.conteos.con_intereses} con intereses · ${datos.alertas.conteos.vence_hoy} vencen hoy · ${datos.alertas.conteos.proxima + datos.alertas.conteos.proxima_sin_pago} próximas`}
+              variante={datos.alertas.conteos.con_intereses + datos.alertas.conteos.vencida > 0 ? "alerta" : undefined} />
             <Kpi titulo="Avisos recibidos" valor={avisosTotal} detalle={`${datos.avisos["Aceptado"] ?? 0} aceptados · ${datos.avisos["Duplicado"] ?? 0} duplicados · ${datos.avisos["Rechazado"] ?? 0} rechazados`} />
           </div>
+
+          <PanelAlertas modo="resumen" pais={pais} />
 
           <Recordatorios />
 
           <div className="bloque">
-            <h2>Totales por moneda{pais ? ` · ${nombrePais(pais)}` : ""}</h2>
+            <div className="acciones" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Totales por moneda{pais ? ` · ${nombrePais(pais)}` : ""}</h2>
+              <MenuDescarga reporte="totales_por_moneda" titulo="Totales" pais={pais} />
+            </div>
             <TarjetasMoneda totales={datos.totales} />
           </div>
 

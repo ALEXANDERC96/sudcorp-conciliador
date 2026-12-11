@@ -18,11 +18,18 @@ export function fechaHora(iso: string): string {
   return new Date(iso).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "medium" });
 }
 
-export function descargar(ruta: string) {
+/** Descarga un reporte. ruta: "<reporte>.<csv|xlsx|pdf>"; pais opcional (EC, CO, PE). */
+export function descargar(ruta: string, pais?: string) {
   const a = document.createElement("a");
-  a.href = `/api/exportar/${ruta}`;
+  a.href = `/api/exportar/${ruta}${pais ? `?pais=${pais}` : ""}`;
   a.download = ruta;
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+export function fecha(iso: string): string {
+  if (!iso) return "—";
+  const [a, m, d] = iso.split("-");
+  return `${d}/${m}/${a}`;
 }

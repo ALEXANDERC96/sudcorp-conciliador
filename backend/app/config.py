@@ -4,6 +4,7 @@ Ningún secreto vive en el código: la clave HMAC de la pasarela se lee de
 SUDCORP_HMAC_SECRET en cada petición (ver obtener_clave_hmac).
 """
 import os
+from datetime import date
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -32,3 +33,9 @@ def obtener_clave_hmac() -> bytes | None:
     """Devuelve la clave HMAC desde el entorno, o None si no está configurada."""
     valor = os.environ.get(NOMBRE_VARIABLE_CLAVE, "")
     return valor.encode("utf-8") if valor else None
+
+
+def hoy() -> date:
+    """Fecha de referencia para vencimientos. SUDCORP_FECHA_HOY (AAAA-MM-DD) permite fijarla en pruebas."""
+    valor = os.environ.get("SUDCORP_FECHA_HOY", "")
+    return date.fromisoformat(valor) if valor else date.today()

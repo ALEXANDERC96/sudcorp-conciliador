@@ -16,6 +16,7 @@ from .normalizacion import (
 )
 
 COLUMNAS_FACTURAS = ("factura", "empresa", "pais", "cliente", "moneda", "monto", "fecha_emision")
+COLUMNAS_FACTURAS_OPCIONALES = ("fecha_vencimiento",)
 COLUMNAS_PAGOS = ("transaccion", "fecha", "referencia", "moneda", "monto", "estado", "comision")
 
 
@@ -44,6 +45,7 @@ class FacturaCSV:
     moneda: str
     monto: Decimal
     fecha_emision: str
+    fecha_vencimiento: str = ""
 
 
 @dataclass
@@ -78,7 +80,7 @@ def _decodificar(contenido: bytes, archivo: str, incidencias: list[Incidencia]) 
 
 
 def _registros(texto: str, archivo: str, columnas: tuple[str, ...],
-               incidencias: list[Incidencia]) -> tuple[str, list[tuple[int, list[str]]]]:
+               incidencias: list[Incidencia], opcionales: tuple[str, ...] = ()) -> tuple[str, list[tuple[int, list[str]]]]:
     """Detecta separador, valida encabezado y devuelve (separador, [(línea, campos)]).
 
     Si una fila tiene menos columnas y al unirla con la siguiente completa
@@ -103,6 +105,8 @@ def _registros(texto: str, archivo: str, columnas: tuple[str, ...],
         raise ErrorArchivo(f"{archivo}: faltan columnas obligatorias {', '.join(faltantes)}. "
                            f"Se esperan: {', '.join(columnas)}")
     indices = [nombres.index(c) for c in columnas]
+    # Columnas opcionales: si no vienen en el archivo se devuelven vacías.
+    indices_opc = [nombres.index(c) if c in nombres else None for c in opcionales]
     n = len(nombres)
 
     salida: list[tuple[int, list[str]]] = []
@@ -130,7 +134,7 @@ def _registros(texto: str, archivo: str, columnas: tuple[str, ...],
                                           f"Se esperaban {n} columnas y la fila tiene {len(campos)}; fila excluida.",
                                           separador.join(campos)))
         else:
-            salida.append((linea, [campos[k] for k in indices]))
+            salida.append((linea, [campos[k] for k in indices] + [campos[k] if k is not None else "" for k in indices_opc]))
         i += 1
     return separador, salida
 
@@ -138,10 +142,10 @@ def _registros(texto: str, archivo: str, columnas: tuple[str, ...],
 def leer_facturas(contenido: bytes, archivo: str = "facturas.csv") -> ResultadoLectura:
     res = ResultadoLectura()
     texto = _decodificar(contenido, archivo, res.incidencias)
-    separador, registros = _registros(texto, archivo, COLUMNAS_FACTURAS, res.incidencias)
+    separador, registros = _registros(texto, archivo, COLUMNAS_FACTURAS, res.incidencias, COLUMNAS_FACTURAS_OPCIONALES)
     res.leidas = len(registros) + sum(1 for x in res.incidencias if x.codigo == "COLUMNAS")
     vistas: dict[str, int] = {}
-    for linea, (fac, empresa, pais, cliente, moneda, monto, fecha) in registros:
+    for linea, (fac, empresa, pais, cliente, moneda, monto, fecha, vence) in registros:
         crudo = separador.join([fac, empresa, pais, cliente, moneda, monto, fecha])
         errores: list[str] = []
         numero = normalizar_referencia(fac)
@@ -167,6 +171,14 @@ def leer_facturas(contenido: bytes, archivo: str = "facturas.csv") -> ResultadoL
                                                   f"Fecha '{fecha}' convertida a {fecha_n}.", crudo))
         except ValueError as e:
             errores.append(str(e)); fecha_n = ""
+        vence_n = ""
+        if vence.strip():
+            try:
+                vence_n, _ = parsear_fecha(vence)
+                if fecha_n and vence_n < fecha_n:
+                    errores.append(f"fecha_vencimiento {vence_n} es anterior a la emisión {fecha_n}")
+            except ValueError as e:
+                errores.append(f"fecha_vencimiento: {e}")
         if numero and numero in vistas:
             errores.append(f"factura {numero} repetida (ya aparece en la línea {vistas[numero]})")
         if errores:
@@ -182,7 +194,7 @@ def leer_facturas(contenido: bytes, archivo: str = "facturas.csv") -> ResultadoL
                                               f"Moneda {moneda_n} distinta de USD, COP y PEN.", crudo))
         res.filas.append(FacturaCSV(linea, numero, normalizar_texto(fac), normalizar_texto(empresa),
                                     normalizar_texto(pais).upper(), normalizar_texto(cliente),
-                                    moneda_n, monto_n, fecha_n))
+                                    moneda_n, monto_n, fecha_n, vence_n))
     return res
 
 

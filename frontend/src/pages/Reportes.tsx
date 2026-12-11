@@ -2,13 +2,18 @@ import { api, type Conciliacion, type Factura, type Pago } from "../api";
 import { BarrasApiladas, BarrasHorizontales } from "../components/Graficos";
 import { useState } from "react";
 import { FiltroPais, Insignia, Mensaje, nombrePais, porPais, SinDatos, useDatos } from "../components/Comunes";
-import { descargar, dinero } from "../formato";
+import { dinero } from "../formato";
+import { MenuDescarga } from "../components/Descargas";
+import { TIPOS_ALERTA } from "../components/Alertas";
 
 const REPORTES = [
-  { archivo: "resultado.csv", titulo: "Resultado de la conciliación" },
-  { archivo: "totales_por_moneda.csv", titulo: "Totales por moneda" },
-  { archivo: "pagos_no_asociados.csv", titulo: "Pagos no asociados" },
-  { archivo: "avisos.csv", titulo: "Bitácora de avisos" },
+  { reporte: "resultado", titulo: "Resultado de la conciliación" },
+  { reporte: "totales_por_moneda", titulo: "Totales por moneda" },
+  { reporte: "vencimientos", titulo: "Vencimientos e intereses" },
+  { reporte: "pagos", titulo: "Pagos registrados" },
+  { reporte: "pagos_no_asociados", titulo: "Pagos no asociados" },
+  { reporte: "avisos", titulo: "Bitácora de avisos" },
+  { reporte: "recordatorios", titulo: "Historial de recordatorios" },
 ];
 
 // Colores de estado (los mismos de las insignias) y de las series validadas.
@@ -93,16 +98,15 @@ export default function Reportes() {
       <h1>Reportes</h1>
       <p className="sub">Análisis de la cartera conciliada. Los montos van siempre en la moneda de cada empresa; donde se comparan empresas se usa el porcentaje.</p>
 
-      <div className="tarjeta descargas">
-        <b>Descargas CSV</b>
-        <div className="acciones">
-          {REPORTES.map((r) => (
-            <button key={r.archivo} className="boton sec peq" type="button" onClick={() => descargar(r.archivo)} title={r.archivo}>⬇ {r.titulo}</button>
-          ))}
+      {todas.length > 0 && <FiltroPais valor={pais} onCambiar={setPais} lista={todas} />}
+
+      <div className="tarjeta">
+        <h3>Descargar reportes{pais ? ` · solo ${nombrePais(pais)}` : ""}</h3>
+        <p className="nota">Cada reporte se descarga en Excel (con filtros), PDF (listo para imprimir) o CSV, aplicando el país seleccionado arriba.</p>
+        <div className="rejilla-descargas">
+          {REPORTES.map((r) => <MenuDescarga key={r.reporte} reporte={r.reporte} titulo={r.titulo} pais={pais} />)}
         </div>
       </div>
-
-      {todas.length > 0 && <div className="bloque"><FiltroPais valor={pais} onCambiar={setPais} lista={todas} /></div>}
 
       {todas.length === 0 ? <div className="bloque"><SinDatos /></div> : facturas.length === 0 ? <p className="nota">No hay facturas de {nombrePais(pais)}.</p> : (
         <>
@@ -116,6 +120,15 @@ export default function Reportes() {
               <h3>Estado de las facturas por empresa</h3>
               <BarrasApiladas filas={filasEstados} leyenda={ESTADOS.map((e) => ({ nombre: e, color: COLOR_ESTADO[e] }))} />
             </div>
+          </div>
+
+          <div className="tarjeta bloque">
+            <h3>Situación de vencimiento de las facturas con saldo</h3>
+            <p className="nota">Cantidad de facturas por tipo de alerta (según el plazo de crédito y los días de gracia de Configuración).</p>
+            <BarrasHorizontales unidad="factura(s)" datos={[
+              ...TIPOS_ALERTA.map((t) => ({ etiqueta: t.texto, valor: conSaldo.filter((f) => f.alerta === t.tipo).length })),
+              { etiqueta: "Al día", valor: conSaldo.filter((f) => !f.alerta).length },
+            ]} />
           </div>
 
           <div className="tarjeta bloque">

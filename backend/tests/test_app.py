@@ -24,6 +24,7 @@ FIRMA3 = "f8013a32cf5950d670224038755a7aa776ab9dfb526c30b54e828ec0467caaf5"
 def cliente(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "prueba.db")
     monkeypatch.setenv("SUDCORP_HMAC_SECRET", CLAVE)
+    monkeypatch.setenv("SUDCORP_FECHA_HOY", "2026-12-10")  # fecha fija para vencimientos
     from app.main import app
     with TestClient(app) as c:
         yield c
@@ -200,6 +201,79 @@ def test_recordatorios_quedan_pendientes_sin_integracion(cliente):
     rid = cliente.get("/api/recordatorios?pais=CO").json()[0]["id"]
     assert cliente.post(f"/api/recordatorios/{rid}/reintentar").json()["intentos"] == 2
     assert cliente.post("/api/recordatorios", json={"canal": "fax", "destinatarios": []}).status_code == 422
+
+
+def test_alertas_de_vencimiento_e_intereses(cliente, monkeypatch):
+    cargar(cliente)  # plazo 30 días, aviso 5, gracia 3, interés 1,5 % mensual (valores iniciales)
+    a = cliente.get("/api/alertas").json()
+    tipos = {f["factura"]: f["alerta"] for f in a["facturas"]}
+    assert tipos == {"EC-001-001-000101": "con_intereses", "EC-001-001-000103": "vence_hoy",
+                     "EC-001-001-000104": "proxima_sin_pago", "PE-F001-0332": "proxima_sin_pago",
+                     "CO-FE-2047": "proxima_sin_pago"}
+    ec101 = next(f for f in a["facturas"] if f["factura"] == "EC-001-001-000101")
+    # 1150 × 1,5 % × 7 días / 30 = 4,025 -> 4,03
+    assert (ec101["fecha_vencimiento"], ec101["dias_vencida"], ec101["interes"], ec101["total_a_pagar"]) == \
+        ("2026-12-03", 7, "4.03", "1154.03")
+    assert "intereses" in ec101["alerta_mensaje"]
+    monkeypatch.setenv("SUDCORP_FECHA_HOY", "2026-12-12")
+    tipos = {f["factura"]: f["alerta"] for f in cliente.get("/api/alertas?pais=EC").json()["facturas"]}
+    assert tipos == {"EC-001-001-000101": "con_intereses", "EC-001-001-000103": "vencida",
+                     "EC-001-001-000104": "vence_hoy"}
+    r = cliente.put("/api/parametros", json={"valores": {"dias_gracia": "0", "tasa_interes_mensual": "2"}})
+    assert r.status_code == 200
+    assert cliente.put("/api/parametros", json={"valores": {"dias_aviso": "0"}}).status_code == 422
+    tipos = {f["factura"]: f["alerta"] for f in cliente.get("/api/alertas?pais=EC").json()["facturas"]}
+    assert tipos["EC-001-001-000103"] == "con_intereses"
+
+
+def test_vencimiento_desde_el_csv(cliente):
+    facturas = (b"factura,empresa,pais,cliente,moneda,monto,fecha_emision,fecha_vencimiento\n"
+                b"EC-9,Sudcorp Ecuador,EC,Cliente X,USD,100.00,2026-12-01,2026-12-20\n")
+    datos = cargar(cliente, facturas=facturas, pagos=b"transaccion,fecha,referencia,moneda,monto,estado,comision\n")
+    f = datos["facturas"][0]
+    assert (f["fecha_vencimiento"], f["vencimiento_origen"], f["alerta"]) == ("2026-12-20", "csv", None)
+
+
+def test_recordatorios_de_cobro_y_de_pago(cliente):
+    cargar(cliente)
+    cobro = cliente.get("/api/recordatorios/destinatarios?tipo=cobro").json()
+    assert {d["destinatario"] for d in cobro} == {"Alimentos Andinos S.A.", "Panificadora Quito", "Distribuidora Sierra",
+                                                  "Snacks Bogotá SAS", "Bebidas Lima SAC"}
+    assert all(i["fecha_vencimiento"] for d in cobro for i in d["items"])
+    pago = {d["empresa"]: d for d in cliente.get("/api/recordatorios/destinatarios?tipo=pago").json()}
+    assert set(pago) == {"Sudcorp Ecuador", "Sudcorp Colombia", "Sudcorp Perú"}
+    assert {i["tipo_item"] for i in pago["Sudcorp Colombia"]["items"]} == {"factura", "devolucion"}  # CO-FE-2046 en exceso
+    assert "TX-90010" in [i["referencia"] for i in pago["Sudcorp Perú"]["items"]]               # pago por identificar
+    r = cliente.put("/api/responsables", json={"empresa": "Sudcorp Perú", "nombre": "Tesorería Lima", "correo": "tesoreria@sudcorp.test"})
+    assert r.status_code == 200 and r.json()["nombre"] == "Tesorería Lima"
+    assert cliente.put("/api/responsables", json={"empresa": "Sudcorp Perú", "correo": "malo"}).status_code == 422
+    peru = next(d for d in cliente.get("/api/recordatorios/destinatarios?tipo=pago&pais=PE").json())
+    assert peru["destinatario"] == "Tesorería Lima" and peru["contactos"]["correo"] == "tesoreria@sudcorp.test"
+    r = cliente.post("/api/recordatorios", json={"tipo": "pago", "canal": "correo", "asunto": "Pendientes", "destinatarios": [
+        {"cliente": "Tesorería Lima", "contacto": "tesoreria@sudcorp.test", "pais": "PE", "facturas": ["PE-F001-0332"],
+         "mensaje": "Revisar", "clave_contacto": "empresa:Sudcorp Perú"}]})
+    assert r.json()["recordatorios"][0]["tipo"] == "pago"
+    assert len(cliente.get("/api/recordatorios?tipo=pago").json()) == 1
+    assert cliente.get("/api/recordatorios?tipo=cobro").json() == []
+
+
+def test_exportaciones_en_tres_formatos(cliente):
+    import io
+    import zipfile
+    cargar(cliente)
+    for reporte in ("resultado", "pagos_no_asociados", "totales_por_moneda", "pagos", "avisos", "vencimientos", "recordatorios"):
+        for formato in ("csv", "xlsx", "pdf"):
+            r = cliente.get(f"/api/exportar/{reporte}.{formato}?pais=EC")
+            assert r.status_code == 200, (reporte, formato, r.text)
+            assert f"{reporte}_ec.{formato}" in r.headers["content-disposition"]
+    hoja = zipfile.ZipFile(io.BytesIO(cliente.get("/api/exportar/resultado.xlsx").content)).read("xl/worksheets/sheet1.xml").decode()
+    assert "EC-001-001-000101" in hoja and "PE-F001-0333" in hoja
+    pdf = cliente.get("/api/exportar/vencimientos.pdf").content
+    assert pdf.startswith(b"%PDF-1.4") and pdf.rstrip().endswith(b"%%EOF")
+    assert cliente.get("/api/exportar/resultado.docx").status_code == 404
+    # El CSV oficial conserva sus columnas y el filtro por país funciona.
+    lineas = cliente.get("/api/exportar/resultado.csv?pais=CO").content.decode("utf-8-sig").splitlines()
+    assert lineas[0].startswith("factura,empresa,pais,cliente") and len(lineas) == 4
 
 
 def test_exportar_resultado(cliente):

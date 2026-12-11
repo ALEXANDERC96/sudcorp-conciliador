@@ -12,6 +12,8 @@ services:
     environment:
       # La clave se lee del archivo .env (no versionado) o del entorno del host.
       SUDCORP_HMAC_SECRET: ${SUDCORP_HMAC_SECRET:?Defina SUDCORP_HMAC_SECRET en el archivo .env (ver .env.example)}
+      # Zona horaria para la fecha "hoy" de los vencimientos (Ecuador, Colombia y Perú: UTC-5).
+      TZ: ${TZ_APP:-America/Guayaquil}
     volumes:
       # Volumen con nombre: el archivo /datos/sudcorp.db sobrevive a
       # docker compose down / up y a reinicios del contenedor.

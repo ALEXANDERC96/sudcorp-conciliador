@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type Pago } from "../api";
 import { FiltroPais, Kpi, Mensaje, nombrePais, SinDatos, useDatos } from "../components/Comunes";
 import { TablaPagos } from "../components/Tablas";
+import { MenuDescarga } from "../components/Descargas";
 
 const TRATAMIENTOS = ["Aplicado", "Reembolso aplicado", "Ignorado (rechazado)", "No aplicado (moneda distinta)", "Sin factura"];
 
@@ -45,7 +46,10 @@ export default function Pagos() {
                 <option value="">Todos</option><option value="csv">Archivo pagos.csv</option><option value="aviso">Aviso de pago</option>
               </select></div>
           </div>
-          <p className="nota">{filtrados.length} de {lista.length} pagos</p>
+          <div className="acciones barra-vista">
+            <p className="nota" style={{ margin: 0 }}>{filtrados.length} de {lista.length} pagos</p>
+            <MenuDescarga reporte="pagos" titulo="Pagos" pais={pais} />
+          </div>
           <TablaPagos pagos={filtrados} />
         </>
       )}

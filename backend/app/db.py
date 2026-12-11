@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS facturas (
     moneda            TEXT    NOT NULL,
     monto             TEXT    NOT NULL,             -- decimal guardado como texto exacto
     fecha_emision     TEXT    NOT NULL,
+    fecha_vencimiento TEXT    NOT NULL DEFAULT '',   -- opcional en el CSV; si falta se usa el plazo de crédito
     estado            TEXT    NOT NULL DEFAULT 'Pendiente'
                       CHECK (estado IN ('Pagada', 'Pago parcial', 'Pendiente', 'Pago en exceso', 'Observada')),
     motivo            TEXT    NOT NULL DEFAULT '',
@@ -124,6 +125,7 @@ CREATE TABLE IF NOT EXISTS tipos_cambio (
 CREATE TABLE IF NOT EXISTS recordatorios (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     creado_en      TEXT    NOT NULL,
+    tipo           TEXT    NOT NULL DEFAULT 'cobro' CHECK (tipo IN ('cobro', 'pago')),
     canal          TEXT    NOT NULL CHECK (canal IN ('teams', 'correo', 'whatsapp')),
     cliente        TEXT    NOT NULL,
     contacto       TEXT    NOT NULL,
@@ -135,6 +137,31 @@ CREATE TABLE IF NOT EXISTS recordatorios (
     detalle        TEXT    NOT NULL DEFAULT '',
     intentos       INTEGER NOT NULL DEFAULT 1,
     actualizado_en TEXT    NOT NULL
+);
+
+-- Parámetros de vencimiento e intereses (editables en Configuración).
+CREATE TABLE IF NOT EXISTS parametros (
+    clave          TEXT PRIMARY KEY,
+    valor          TEXT NOT NULL,
+    actualizado_en TEXT NOT NULL
+);
+INSERT OR IGNORE INTO parametros (clave, valor, actualizado_en) VALUES
+    ('plazo_credito_dias', '30', datetime('now')),
+    ('dias_aviso', '5', datetime('now')),
+    ('dias_gracia', '3', datetime('now')),
+    ('tasa_interes_mensual', '1.5', datetime('now'));
+
+-- Contactos de clientes (recordatorios de cobro) y responsables internos de
+-- cada empresa (recordatorios de pago). clave = 'cliente:<nombre>' o 'empresa:<nombre>'.
+CREATE TABLE IF NOT EXISTS contactos (
+    clave          TEXT PRIMARY KEY,
+    tipo           TEXT NOT NULL CHECK (tipo IN ('cliente', 'responsable')),
+    nombre         TEXT NOT NULL DEFAULT '',
+    cargo          TEXT NOT NULL DEFAULT '',
+    correo         TEXT NOT NULL DEFAULT '',
+    telefono       TEXT NOT NULL DEFAULT '',
+    teams          TEXT NOT NULL DEFAULT '',
+    actualizado_en TEXT NOT NULL
 );
 
 INSERT OR IGNORE INTO tipos_cambio (moneda, unidades_por_usd, actualizado_en) VALUES
@@ -163,6 +190,15 @@ def inicializar_bd() -> None:
     """Crea las tablas si no existen. Se llama una vez al arrancar la API."""
     with closing(conectar()) as con:
         con.executescript(ESQUEMA)
+        # Migraciones de bases creadas con versiones anteriores (el volumen de Docker conserva el archivo).
+        _agregar_columna(con, "facturas", "fecha_vencimiento", "TEXT NOT NULL DEFAULT ''")
+        _agregar_columna(con, "recordatorios", "tipo", "TEXT NOT NULL DEFAULT 'cobro' CHECK (tipo IN ('cobro', 'pago'))")
+
+
+def _agregar_columna(con: sqlite3.Connection, tabla: str, columna: str, definicion: str) -> None:
+    columnas = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})").fetchall()}
+    if columna not in columnas:
+        con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
 
 
 def obtener_conexion() -> Iterator[sqlite3.Connection]:

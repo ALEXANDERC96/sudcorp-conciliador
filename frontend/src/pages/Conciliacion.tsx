@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { api, type Conciliacion as DatosConciliacion } from "../api";
 import { FiltroPais, Mensaje, porPais, TotalesPorPais, useDatos } from "../components/Comunes";
 import { TablaFacturas, TablaIncidencias, TablaPagos } from "../components/Tablas";
-import { descargar, fechaHora } from "../formato";
+import { fechaHora } from "../formato";
+import { MenuDescarga } from "../components/Descargas";
 
 function SelectorArchivo({ etiqueta, archivo, onCambio }: { etiqueta: string; archivo: File | null; onCambio: (f: File | null) => void }) {
   return (
@@ -87,14 +88,14 @@ export default function Conciliacion() {
               Lote #{datos.lote.id} · {fechaHora(datos.lote.creado_en)} · {datos.lote.archivo_facturas}: {datos.lote.facturas_validas}/{datos.lote.facturas_leidas} filas válidas ·{" "}
               {datos.lote.archivo_pagos}: {datos.lote.pagos_validos} pagos únicos registrados de {datos.lote.pagos_leidos} filas
             </p>
-            <div className="acciones">
-              <button className="boton" type="button" onClick={() => descargar("resultado.csv")}>Exportar resultado.csv</button>
-              <button className="boton sec" type="button" onClick={() => descargar("pagos_no_asociados.csv")}>Pagos no asociados (CSV)</button>
-            </div>
+            <MenuDescarga reporte="resultado" titulo="Resultado de la conciliación" />
           </div>
 
           <div className="bloque">
-            <h2>Totales por moneda</h2>
+            <div className="acciones" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Totales por moneda</h2>
+              <MenuDescarga reporte="totales_por_moneda" titulo="Totales" />
+            </div>
             <TotalesPorPais totales={datos.totales} />
           </div>
 
@@ -109,13 +110,19 @@ export default function Conciliacion() {
             </div>
             {pestana === "facturas" && (
               <>
-                <FiltroPais valor={paisFacturas} onCambiar={setPaisFacturas} lista={datos.facturas} />
+                <div className="acciones" style={{ justifyContent: "space-between" }}>
+                  <FiltroPais valor={paisFacturas} onCambiar={setPaisFacturas} lista={datos.facturas} />
+                  <MenuDescarga reporte="resultado" titulo="Resultado" pais={paisFacturas} />
+                </div>
                 <TablaFacturas facturas={facturasF} />
               </>
             )}
             {pestana === "no_asociados" && (
               <>
-                <FiltroPais valor={paisNoAsociados} onCambiar={setPaisNoAsociados} lista={datos.no_asociados} />
+                <div className="acciones" style={{ justifyContent: "space-between" }}>
+                  <FiltroPais valor={paisNoAsociados} onCambiar={setPaisNoAsociados} lista={datos.no_asociados} />
+                  <MenuDescarga reporte="pagos_no_asociados" titulo="Pagos sin factura" pais={paisNoAsociados} />
+                </div>
                 <p className="nota">Pagos cuya referencia (normalizada) no coincide con ninguna factura cargada. No suman al cobrado de ninguna factura. El país se toma del prefijo de la referencia.</p>
                 <TablaPagos pagos={noAsociadosF} mostrarAplicacion={false} />
               </>

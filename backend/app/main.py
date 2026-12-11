@@ -17,7 +17,9 @@ from .conciliacion import (
 )
 from .contabilidad import CUENTAS
 from .db import inicializar_bd, obtener_conexion, transaccion
-from .exportacion import avisos_csv, no_asociados_csv, resultado_csv, totales_csv
+from .exportacion import REPORTES, exportar
+from .formatos import FORMATOS
+from . import vencimientos
 from .lectura_csv import ErrorArchivo
 from .normalizacion import normalizar_moneda
 from .paises import PAISES, pais_de_pago, validar_filtro
@@ -173,30 +175,50 @@ def listar_asientos(con=Conexion):
 
 # ------------------------------------------------------------------ Reportes y dashboard
 
-def _descarga(contenido: bytes, nombre: str) -> Response:
-    return Response(contenido, media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+@app.get("/api/exportar/{archivo}")
+def exportar_reporte(archivo: str, pais=Pais, ver: bool = False, con=Conexion):
+    """Descarga un reporte: /api/exportar/<reporte>.<csv|xlsx|pdf>?pais=EC|CO|PE.
+
+    Reportes: resultado, pagos_no_asociados, totales_por_moneda, pagos, avisos, vencimientos, recordatorios.
+    """
+    nombre, _, formato = archivo.rpartition(".")
+    if nombre not in REPORTES or formato not in FORMATOS:
+        raise HTTPException(404, f"Reporte no disponible: {archivo}. Reportes: {', '.join(REPORTES)}; "
+                                 f"formatos: {', '.join(FORMATOS)}")
+    contenido, media, descarga = exportar(con, nombre, formato, pais)
+    # ver=true: el navegador lo muestra (útil para revisar un PDF) en lugar de descargarlo.
+    modo = "inline" if ver else "attachment"
+    return Response(contenido, media_type=media, headers={"Content-Disposition": f'{modo}; filename="{descarga}"'})
 
 
-@app.get("/api/exportar/resultado.csv")
-def exportar_resultado(con=Conexion):
-    return _descarga(resultado_csv(con), "resultado.csv")
+@app.get("/api/alertas")
+def ver_alertas(pais=Pais, con=Conexion):
+    """Facturas con alerta de vencimiento (próximas, hoy, vencidas, con intereses), de la más grave a la menos."""
+    facturas = listar_facturas(con, pais)
+    con_alerta = sorted((f for f in facturas if f["alerta"]),
+                        key=lambda f: (vencimientos.ORDEN.index(f["alerta"]), f["dias_para_vencer"]))
+    return {"parametros": {k: float(v) for k, v in vencimientos.leer_parametros(con).items()},
+            "hoy": config.hoy().isoformat(), "resumen": vencimientos.resumen(facturas), "facturas": con_alerta}
 
 
-@app.get("/api/exportar/pagos_no_asociados.csv")
-def exportar_no_asociados(con=Conexion):
-    return _descarga(no_asociados_csv(con), "pagos_no_asociados.csv")
+@app.get("/api/parametros")
+def ver_parametros(con=Conexion):
+    valores = vencimientos.leer_parametros(con)
+    return [{"clave": k, "descripcion": d, "valor": float(valores[k]), "minimo": mn, "maximo": mx, "entero": e}
+            for k, (d, mn, mx, e) in vencimientos.PARAMETROS.items()]
 
 
-@app.get("/api/exportar/totales_por_moneda.csv")
-def exportar_totales(con=Conexion):
-    return _descarga(totales_csv(con), "totales_por_moneda.csv")
+class Parametros(BaseModel):
+    valores: dict[str, str]
 
 
-@app.get("/api/exportar/avisos.csv")
-def exportar_avisos(con=Conexion):
-    return _descarga(avisos_csv(con), "avisos.csv")
-
+@app.put("/api/parametros")
+def guardar_parametros(cuerpo: Parametros, con=Conexion):
+    try:
+        vencimientos.guardar_parametros(con, cuerpo.valores)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return ver_parametros(con)
 
 @app.get("/api/dashboard")
 def dashboard(pais=Pais, con=Conexion):
@@ -224,6 +246,7 @@ def dashboard(pais=Pais, con=Conexion):
         "totales": totales_por_moneda(con, pais),
         "avisos": avisos,
         "pagos_no_asociados": len(pagos_no_asociados(con, pais)),
+        "alertas": vencimientos.resumen(facturas),
         "incidencias": {s: sum(1 for i in incid if i["severidad"] == s) for s in ("error", "advertencia", "info")},
     }
 
@@ -239,7 +262,7 @@ def salud(con=Conexion):
 @app.get("/api/configuracion")
 def ver_configuracion(con=Conexion):
     conteos = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-               for t in ("facturas", "pagos", "avisos", "asientos", "lotes", "incidencias", "recordatorios")}
+               for t in ("facturas", "pagos", "avisos", "asientos", "lotes", "incidencias", "recordatorios", "contactos")}
     return {
         "version": app.version,
         "base_de_datos": str(config.DB_PATH),
@@ -293,8 +316,39 @@ def canales_recordatorio():
 
 
 @app.get("/api/recordatorios")
-def listar_recordatorios(pais=Pais, con=Conexion):
-    return recordatorios.listar(con, pais)
+def listar_recordatorios(pais=Pais, tipo: str | None = None, con=Conexion):
+    return recordatorios.listar(con, pais, tipo or None)
+
+
+@app.get("/api/recordatorios/destinatarios")
+def destinatarios_recordatorio(tipo: str = "cobro", pais=Pais, con=Conexion):
+    """Destinatarios sugeridos según el tipo: cobro (clientes) o pago (responsables internos)."""
+    try:
+        return recordatorios.destinatarios(con, tipo, pais)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@app.get("/api/responsables")
+def ver_responsables(con=Conexion):
+    return recordatorios.responsables(con)
+
+
+class Responsable(BaseModel):
+    empresa: str
+    nombre: str = ""
+    cargo: str = ""
+    correo: str = ""
+    telefono: str = ""
+    teams: str = ""
+
+
+@app.put("/api/responsables")
+def guardar_responsable(cuerpo: Responsable, con=Conexion):
+    try:
+        return recordatorios.guardar_responsable(con, cuerpo.empresa, cuerpo.model_dump())
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
 
 
 class Destinatario(BaseModel):
@@ -303,9 +357,11 @@ class Destinatario(BaseModel):
     pais: str = ""
     facturas: list[str] = []
     mensaje: str
+    clave_contacto: str = ""
 
 
 class NuevoRecordatorio(BaseModel):
+    tipo: str = "cobro"
     canal: str
     asunto: str = ""
     destinatarios: list[Destinatario]
@@ -315,7 +371,7 @@ class NuevoRecordatorio(BaseModel):
 def crear_recordatorio(cuerpo: NuevoRecordatorio, con=Conexion):
     """Registra un recordatorio por destinatario y lo intenta enviar por el canal elegido."""
     try:
-        creados = recordatorios.registrar(con, cuerpo.canal, cuerpo.asunto, [d.model_dump() for d in cuerpo.destinatarios])
+        creados = recordatorios.registrar(con, cuerpo.canal, cuerpo.asunto, [d.model_dump() for d in cuerpo.destinatarios], cuerpo.tipo)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     return {"recordatorios": creados}

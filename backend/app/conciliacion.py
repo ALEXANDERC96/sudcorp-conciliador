@@ -13,6 +13,7 @@ from .db import transaccion
 from .lectura_csv import ErrorArchivo, Incidencia, leer_facturas, leer_pagos
 from .normalizacion import a_decimal, a_texto
 from .paises import codigo_pais, pais_de_pago, pais_de_referencia, pais_en_texto
+from . import vencimientos
 
 CERO = Decimal("0.00")
 
@@ -160,9 +161,9 @@ def importar_lote(con: sqlite3.Connection, facturas_csv: bytes, pagos_csv: bytes
         for f in lf.filas:
             con.execute(
                 """INSERT INTO facturas (factura, factura_original, empresa, pais, cliente, moneda, monto,
-                       fecha_emision, linea_csv, lote_id, actualizado_en) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                       fecha_emision, fecha_vencimiento, linea_csv, lote_id, actualizado_en) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (f.factura, f.factura_original, f.empresa, f.pais, f.cliente, f.moneda, a_texto(f.monto),
-                 f.fecha_emision, f.linea, lote_id, ahora()))
+                 f.fecha_emision, f.fecha_vencimiento, f.linea, lote_id, ahora()))
         pagos_validos = 0
         for p in lp.filas:
             try:
@@ -192,6 +193,7 @@ def importar_lote(con: sqlite3.Connection, facturas_csv: bytes, pagos_csv: bytes
 
 def listar_facturas(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
     filas = con.execute("SELECT * FROM facturas ORDER BY linea_csv, factura").fetchall()
+    params = vencimientos.leer_parametros(con)
     salida = []
     for f in filas:
         codigo = codigo_pais(f["pais"]) or pais_de_referencia(f["factura"])
@@ -202,6 +204,7 @@ def listar_facturas(con: sqlite3.Connection, pais: str | None = None) -> list[di
         d["pais"] = codigo or f["pais"]
         d["transacciones_aplicadas"] = ev.aplicadas
         d["transacciones_no_aplicadas"] = ev.no_aplicadas
+        d.update(vencimientos.evaluar(f, params, tiene_pagos=bool(ev.aplicadas)))
         salida.append(d)
     return salida
 
