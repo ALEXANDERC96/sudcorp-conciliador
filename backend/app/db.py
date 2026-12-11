@@ -119,6 +119,24 @@ CREATE TABLE IF NOT EXISTS tipos_cambio (
     unidades_por_usd TEXT NOT NULL,
     actualizado_en   TEXT NOT NULL
 );
+-- Recordatorios de cobro (uno por destinatario). Los canales aún no están
+-- integrados: quedan en estado 'pendiente' hasta conectar cada proveedor.
+CREATE TABLE IF NOT EXISTS recordatorios (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    creado_en      TEXT    NOT NULL,
+    canal          TEXT    NOT NULL CHECK (canal IN ('teams', 'correo', 'whatsapp')),
+    cliente        TEXT    NOT NULL,
+    contacto       TEXT    NOT NULL,
+    pais           TEXT    NOT NULL DEFAULT '',
+    facturas_json  TEXT    NOT NULL DEFAULT '[]',
+    asunto         TEXT    NOT NULL DEFAULT '',
+    mensaje        TEXT    NOT NULL,
+    estado         TEXT    NOT NULL CHECK (estado IN ('pendiente', 'enviado', 'error')),
+    detalle        TEXT    NOT NULL DEFAULT '',
+    intentos       INTEGER NOT NULL DEFAULT 1,
+    actualizado_en TEXT    NOT NULL
+);
+
 INSERT OR IGNORE INTO tipos_cambio (moneda, unidades_por_usd, actualizado_en) VALUES
     ('USD', '1', datetime('now')),
     ('COP', '4000', datetime('now')),

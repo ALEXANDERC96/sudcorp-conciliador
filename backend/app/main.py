@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -20,6 +20,8 @@ from .db import inicializar_bd, obtener_conexion, transaccion
 from .exportacion import avisos_csv, no_asociados_csv, resultado_csv, totales_csv
 from .lectura_csv import ErrorArchivo
 from .normalizacion import normalizar_moneda
+from .paises import PAISES, pais_de_pago, validar_filtro
+from . import recordatorios
 
 
 @asynccontextmanager
@@ -32,16 +34,28 @@ app = FastAPI(title="Sudcorp - Conciliador de cobros", version="1.0.0", lifespan
 Conexion = Depends(obtener_conexion)
 
 
+def filtro_pais(pais: str | None = Query(None, description="EC, CO o PE. Vacío = todos los países")) -> str | None:
+    try:
+        return validar_filtro(pais)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+Pais = Depends(filtro_pais)
+
+
 # ------------------------------------------------------------------ Parte 1
 
-def _respuesta_conciliacion(con: sqlite3.Connection) -> dict:
+def _respuesta_conciliacion(con: sqlite3.Connection, pais: str | None = None) -> dict:
     lote = ultimo_lote(con)
+    incid = incidencias_lote(con, lote["id"]) if lote else []
     return {
         "lote": lote,
-        "facturas": listar_facturas(con),
-        "totales": totales_por_moneda(con),
-        "no_asociados": pagos_no_asociados(con),
-        "incidencias": incidencias_lote(con, lote["id"]) if lote else [],
+        "pais": pais,
+        "facturas": listar_facturas(con, pais),
+        "totales": totales_por_moneda(con, pais),
+        "no_asociados": pagos_no_asociados(con, pais),
+        "incidencias": [i for i in incid if not pais or i["pais"] == pais],
     }
 
 
@@ -80,13 +94,23 @@ def conciliar_ejemplo(con=Conexion):
 
 
 @app.get("/api/conciliacion")
-def ver_conciliacion(con=Conexion):
-    return _respuesta_conciliacion(con)
+def ver_conciliacion(pais=Pais, con=Conexion):
+    return _respuesta_conciliacion(con, pais)
+
+
+@app.get("/api/totales")
+def ver_totales(pais=Pais, con=Conexion):
+    return totales_por_moneda(con, pais)
+
+
+@app.get("/api/paises")
+def ver_paises():
+    return [{"codigo": k, "nombre": v} for k, v in PAISES.items()]
 
 
 @app.get("/api/facturas")
-def facturas(con=Conexion):
-    return listar_facturas(con)
+def facturas(pais=Pais, con=Conexion):
+    return listar_facturas(con, pais)
 
 
 @app.get("/api/facturas/{numero}")
@@ -102,8 +126,8 @@ def detalle_factura(numero: str, con=Conexion):
 
 
 @app.get("/api/pagos")
-def pagos(con=Conexion):
-    return listar_pagos(con)
+def pagos(pais=Pais, con=Conexion):
+    return listar_pagos(con, pais)
 
 
 # ------------------------------------------------------------------ Parte 2
@@ -124,15 +148,22 @@ async def recibir_aviso(request: Request, con=Conexion):
     return JSONResponse(resultado.respuesta, status_code=resultado.http_status)
 
 
-@app.get("/api/avisos")
-def listar_avisos(con=Conexion):
-    filas = con.execute("SELECT * FROM avisos ORDER BY id DESC").fetchall()
+def _avisos(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
+    facturas = {f["factura"]: f for f in con.execute("SELECT factura, pais FROM facturas").fetchall()}
     salida = []
-    for a in filas:
+    for a in con.execute("SELECT * FROM avisos ORDER BY id DESC").fetchall():
         d = dict(a)
         d["respuesta"] = json.loads(d.pop("respuesta_json"))
+        d["pais"] = pais_de_pago(d["referencia"], facturas.get(d["referencia"] or ""))
+        if pais and d["pais"] != pais:
+            continue
         salida.append(d)
     return salida
+
+
+@app.get("/api/avisos")
+def listar_avisos(pais=Pais, con=Conexion):
+    return _avisos(con, pais)
 
 
 @app.get("/api/asientos")
@@ -168,8 +199,8 @@ def exportar_avisos(con=Conexion):
 
 
 @app.get("/api/dashboard")
-def dashboard(con=Conexion):
-    facturas = con.execute("SELECT estado, empresa, moneda, monto, saldo_pendiente FROM facturas").fetchall()
+def dashboard(pais=Pais, con=Conexion):
+    facturas = listar_facturas(con, pais)
     por_estado: dict[str, int] = {}
     por_empresa: dict[str, dict] = {}
     for f in facturas:
@@ -179,18 +210,20 @@ def dashboard(con=Conexion):
         e["facturas"] += 1
         if f["estado"] in ("Pendiente", "Pago parcial", "Observada"):
             e["con_saldo"] += 1
-    avisos = {r["resultado"]: r["n"] for r in con.execute(
-        "SELECT resultado, COUNT(*) AS n FROM avisos GROUP BY resultado").fetchall()}
+    avisos: dict[str, int] = {}
+    for a in _avisos(con, pais):
+        avisos[a["resultado"]] = avisos.get(a["resultado"], 0) + 1
     lote = ultimo_lote(con)
-    incid = incidencias_lote(con, lote["id"]) if lote else []
+    incid = [i for i in (incidencias_lote(con, lote["id"]) if lote else []) if not pais or i["pais"] == pais]
     return {
         "lote": lote,
+        "pais": pais,
         "total_facturas": len(facturas),
         "por_estado": por_estado,
         "por_empresa": sorted(por_empresa.values(), key=lambda x: x["empresa"]),
-        "totales": totales_por_moneda(con),
+        "totales": totales_por_moneda(con, pais),
         "avisos": avisos,
-        "pagos_no_asociados": len(pagos_no_asociados(con)),
+        "pagos_no_asociados": len(pagos_no_asociados(con, pais)),
         "incidencias": {s: sum(1 for i in incid if i["severidad"] == s) for s in ("error", "advertencia", "info")},
     }
 
@@ -206,7 +239,7 @@ def salud(con=Conexion):
 @app.get("/api/configuracion")
 def ver_configuracion(con=Conexion):
     conteos = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-               for t in ("facturas", "pagos", "avisos", "asientos", "lotes", "incidencias")}
+               for t in ("facturas", "pagos", "avisos", "asientos", "lotes", "incidencias", "recordatorios")}
     return {
         "version": app.version,
         "base_de_datos": str(config.DB_PATH),
@@ -252,6 +285,52 @@ def guardar_tipos_cambio(cuerpo: TiposCambio, con=Conexion):
     return ver_tipos_cambio(con)
 
 
+# ------------------------------------------------------------------ Recordatorios
+
+@app.get("/api/recordatorios/canales")
+def canales_recordatorio():
+    return recordatorios.describir_canales()
+
+
+@app.get("/api/recordatorios")
+def listar_recordatorios(pais=Pais, con=Conexion):
+    return recordatorios.listar(con, pais)
+
+
+class Destinatario(BaseModel):
+    cliente: str
+    contacto: str = ""
+    pais: str = ""
+    facturas: list[str] = []
+    mensaje: str
+
+
+class NuevoRecordatorio(BaseModel):
+    canal: str
+    asunto: str = ""
+    destinatarios: list[Destinatario]
+
+
+@app.post("/api/recordatorios")
+def crear_recordatorio(cuerpo: NuevoRecordatorio, con=Conexion):
+    """Registra un recordatorio por destinatario y lo intenta enviar por el canal elegido."""
+    try:
+        creados = recordatorios.registrar(con, cuerpo.canal, cuerpo.asunto, [d.model_dump() for d in cuerpo.destinatarios])
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return {"recordatorios": creados}
+
+
+@app.post("/api/recordatorios/{rid}/reintentar")
+def reintentar_recordatorio(rid: int, con=Conexion):
+    try:
+        return recordatorios.reintentar(con, rid)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
+
+
 class ConfirmacionReinicio(BaseModel):
     confirmacion: str
 
@@ -262,7 +341,7 @@ def reiniciar_datos(cuerpo: ConfirmacionReinicio, con=Conexion):
     if cuerpo.confirmacion != "BORRAR":
         raise HTTPException(400, "Para reiniciar escriba BORRAR en la confirmación")
     with transaccion(con, inmediata=True):
-        for tabla in ("asientos", "pagos", "avisos", "facturas", "incidencias", "lotes"):
+        for tabla in ("asientos", "pagos", "avisos", "facturas", "incidencias", "lotes", "recordatorios"):
             con.execute(f"DELETE FROM {tabla}")
     return {"estado": "ok", "mensaje": "Se eliminaron todos los datos."}
 

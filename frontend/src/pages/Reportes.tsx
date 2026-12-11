@@ -1,6 +1,7 @@
 import { api, type Conciliacion, type Factura, type Pago } from "../api";
 import { BarrasApiladas, BarrasHorizontales } from "../components/Graficos";
-import { Insignia, Mensaje, SinDatos, useDatos } from "../components/Comunes";
+import { useState } from "react";
+import { FiltroPais, Insignia, Mensaje, nombrePais, porPais, SinDatos, useDatos } from "../components/Comunes";
 import { descargar, dinero } from "../formato";
 
 const REPORTES = [
@@ -34,10 +35,13 @@ function agrupar<T>(lista: T[], clave: (x: T) => string): Map<string, T[]> {
 export default function Reportes() {
   const { datos, error, cargando } = useDatos(() =>
     Promise.all([api.get<Conciliacion>("/conciliacion"), api.get<Pago[]>("/pagos")]).then(([c, p]) => ({ ...c, pagos: p })));
+  const [pais, setPais] = useState("");
   if (error) return <Mensaje tipo="error">{error}</Mensaje>;
   if (cargando || !datos) return <p>Cargando…</p>;
 
-  const facturas = datos.facturas;
+  const todas = datos.facturas;
+  const facturas = porPais(todas, pais);
+  const pagosPais = porPais(datos.pagos, pais);
   const porEmpresa = agrupar(facturas, (f) => f.empresa);
   const conSaldo = facturas.filter((f) => Number(f.saldo_pendiente) > 0);
 
@@ -73,7 +77,7 @@ export default function Reportes() {
 
   // 4. Comisiones como % del monto bruto de los pagos aprobados aplicados, por moneda.
   //    (Se usa el bruto y no el cobrado neto: un reembolso no devuelve la comisión.)
-  const aprobados = datos.pagos.filter((p) => p.estado === "aprobado" && p.aplicacion === "Aplicado");
+  const aprobados = pagosPais.filter((p) => p.estado === "aprobado" && p.aplicacion === "Aplicado");
   const comisiones = [...agrupar(aprobados, (p) => p.moneda).entries()].map(([moneda, ps]) => {
     const bruto = ps.reduce((s, p) => s + Number(p.monto), 0);
     const com = ps.reduce((s, p) => s + Number(p.comision), 0);
@@ -98,7 +102,9 @@ export default function Reportes() {
         </div>
       </div>
 
-      {facturas.length === 0 ? <div className="bloque"><SinDatos /></div> : (
+      {todas.length > 0 && <div className="bloque"><FiltroPais valor={pais} onCambiar={setPais} lista={todas} /></div>}
+
+      {todas.length === 0 ? <div className="bloque"><SinDatos /></div> : facturas.length === 0 ? <p className="nota">No hay facturas de {nombrePais(pais)}.</p> : (
         <>
           <div className="rejilla r-2 bloque">
             <div className="tarjeta">

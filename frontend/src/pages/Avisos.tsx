@@ -1,6 +1,6 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { api, type Aviso, type LineaAsiento, type RespuestaAviso } from "../api";
-import { Insignia, Mensaje, useDatos } from "../components/Comunes";
+import { EtiquetaPais, FiltroPais, Insignia, Mensaje, porPais, useDatos } from "../components/Comunes";
 import { descargar, dinero, fechaHora } from "../formato";
 
 // Avisos de prueba del enunciado: contenido exacto y firma publicada (no es la clave).
@@ -54,6 +54,8 @@ function Respuesta({ r, status }: { r: RespuestaAviso; status?: number }) {
 
 export default function Avisos() {
   const { datos, error, recargar } = useDatos(() => api.get<Aviso[]>("/avisos"));
+  const [paisBitacora, setPaisBitacora] = useState("");
+  const bitacora = porPais(datos ?? [], paisBitacora);
   const [cuerpo, setCuerpo] = useState(AVISO_1);
   const [firma, setFirma] = useState(FIRMA_1);
   const [enviando, setEnviando] = useState(false);
@@ -176,20 +178,27 @@ export default function Avisos() {
         {error && <Mensaje tipo="error">{error}</Mensaje>}
         {datos && datos.length === 0 && <p className="nota">Todavía no se recibe ningún aviso.</p>}
         {datos && datos.length > 0 && (
+          <>
+            <FiltroPais valor={paisBitacora} onCambiar={setPaisBitacora} lista={datos} />
+            <p className="nota">
+              {bitacora.length} aviso(s): {["Aceptado", "Duplicado", "Rechazado"].map((r) => `${bitacora.filter((a) => a.resultado === r).length} ${r.toLowerCase()}(s)`).join(" · ")}.
+              {" "}El país se toma de la factura referida (o del prefijo de la referencia).
+            </p>
+            {bitacora.length === 0 ? <p className="nota">No hay avisos para el país seleccionado.</p> : (
           <div className="tabla-envoltura">
             <table>
-              <thead><tr><th>#</th><th>Recibido</th><th>Transacción</th><th>Referencia</th><th>Firma</th><th>Resultado</th><th>Motivo</th><th></th></tr></thead>
+              <thead><tr><th>#</th><th>País</th><th>Recibido</th><th>Transacción</th><th>Referencia</th><th>Firma</th><th>Resultado</th><th>Motivo</th><th></th></tr></thead>
               <tbody>
-                {datos.map((a) => (
+                {bitacora.map((a) => (
                   <Fragment key={a.id}>
                     <tr className={nuevos.includes(a.id) ? "nuevo" : ""}>
-                      <td>{a.id}{nuevos.includes(a.id) && <span className="etiqueta-nuevo">Nuevo</span>}</td><td className="nowrap">{fechaHora(a.recibido_en)}</td><td className="mono">{a.transaccion ?? "—"}</td>
+                      <td>{a.id}{nuevos.includes(a.id) && <span className="etiqueta-nuevo">Nuevo</span>}</td><td><EtiquetaPais codigo={a.pais} /></td><td className="nowrap">{fechaHora(a.recibido_en)}</td><td className="mono">{a.transaccion ?? "—"}</td>
                       <td className="mono">{a.referencia ?? "—"}</td><td>{a.firma_valida ? "Válida" : "Inválida"}</td>
                       <td><Insignia texto={a.resultado} /></td><td>{a.motivo}</td>
                       <td><button className="boton sec peq" type="button" onClick={() => setAbierto(abierto === a.id ? null : a.id)}>{abierto === a.id ? "Ocultar" : "Ver"}</button></td>
                     </tr>
                     {abierto === a.id && (
-                      <tr><td colSpan={8}>
+                      <tr><td colSpan={9}>
                         <h3>Cuerpo recibido</h3><pre className="codigo">{a.cuerpo}</pre>
                         <h3 style={{ marginTop: 10 }}>Firma recibida</h3><pre className="codigo">{a.firma_recibida || "(sin firma)"}</pre>
                         <div style={{ marginTop: 10 }}><Respuesta r={a.respuesta} /></div>
@@ -200,6 +209,8 @@ export default function Avisos() {
               </tbody>
             </table>
           </div>
+            )}
+          </>
         )}
       </div>
     </>

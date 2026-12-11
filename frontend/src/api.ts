@@ -36,6 +36,7 @@ export interface Pago {
   linea_csv: number | null;
   aviso_id: number | null;
   aplicacion?: string;
+  pais: string;
 }
 
 export interface Totales {
@@ -61,6 +62,7 @@ export interface Incidencia {
   codigo: string;
   mensaje: string;
   contenido: string;
+  pais: string;
 }
 
 export interface Lote {
@@ -122,10 +124,37 @@ export interface Aviso {
   estado_factura_anterior: string | null;
   estado_factura_nuevo: string | null;
   respuesta: RespuestaAviso;
+  pais: string;
+}
+
+export interface CanalRecordatorio {
+  clave: "teams" | "correo" | "whatsapp";
+  nombre: string;
+  tipo_contacto: string;
+  ejemplo: string;
+  integrado: boolean;
+}
+
+export interface Recordatorio {
+  id: number;
+  creado_en: string;
+  canal: CanalRecordatorio["clave"];
+  canal_nombre: string;
+  cliente: string;
+  contacto: string;
+  pais: string;
+  facturas: string[];
+  asunto: string;
+  mensaje: string;
+  estado: "pendiente" | "enviado" | "error";
+  detalle: string;
+  intentos: number;
+  actualizado_en: string;
 }
 
 export interface Dashboard {
   lote: Lote | null;
+  pais: string | null;
   total_facturas: number;
   por_estado: Record<string, number>;
   por_empresa: { empresa: string; moneda: string; facturas: number; con_saldo: number }[];

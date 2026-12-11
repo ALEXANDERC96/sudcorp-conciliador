@@ -167,6 +167,41 @@ def test_tipos_cambio_referenciales(cliente):
     assert cliente.put("/api/tipos-cambio", json={"tasas": {"PEN": "abc"}}).status_code == 422
 
 
+def test_filtro_por_pais(cliente):
+    cargar(cliente)
+    ec = cliente.get("/api/conciliacion?pais=EC").json()
+    assert {f["factura"][:2] for f in ec["facturas"]} == {"EC"} and len(ec["facturas"]) == 4
+    assert [t["moneda"] for t in ec["totales"]] == ["USD"]
+    assert Decimal(str(ec["totales"][0]["saldo_pendiente"])) == Decimal("3545.20")
+    # El pago sin factura TX-90010 (PE-F001-0399) se asigna a Perú por el prefijo de su referencia.
+    assert cliente.get("/api/conciliacion?pais=CO").json()["no_asociados"] == []
+    assert [p["transaccion"] for p in cliente.get("/api/conciliacion?pais=PE").json()["no_asociados"]] == ["TX-90010"]
+    # TX-90009 (USD) pertenece a una factura de Perú: aparece como no aplicado en USD dentro de Perú.
+    pe = {t["moneda"]: t for t in cliente.get("/api/totales?pais=PE").json()}
+    assert Decimal(str(pe["USD"]["no_aplicado_monto"])) == Decimal("1890.40") and pe["USD"]["facturas"] == 0
+    pagos_co = cliente.get("/api/pagos?pais=co").json()
+    assert {p["pais"] for p in pagos_co} == {"CO"} and len(pagos_co) == 3
+    assert cliente.get("/api/dashboard?pais=PE").json()["total_facturas"] == 3
+    assert cliente.get("/api/facturas?pais=XX").status_code == 422
+    assert len(cliente.get("/api/facturas").json()) == 10  # sin filtro = todos
+
+
+def test_recordatorios_quedan_pendientes_sin_integracion(cliente):
+    canales = {c["clave"]: c for c in cliente.get("/api/recordatorios/canales").json()}
+    assert set(canales) == {"teams", "correo", "whatsapp"} and not any(c["integrado"] for c in canales.values())
+    r = cliente.post("/api/recordatorios", json={"canal": "whatsapp", "asunto": "", "destinatarios": [
+        {"cliente": "Snacks Bogotá SAS", "contacto": "+573001234567", "pais": "CO", "facturas": ["CO-FE-2047"], "mensaje": "Hola"},
+        {"cliente": "Bebidas Lima SAC", "contacto": "999", "pais": "PE", "facturas": ["PE-F001-0332"], "mensaje": "Hola"},
+    ]})
+    assert r.status_code == 200, r.text
+    estados = {x["cliente"]: x["estado"] for x in r.json()["recordatorios"]}
+    assert estados == {"Snacks Bogotá SAS": "pendiente", "Bebidas Lima SAC": "error"}
+    assert [x["cliente"] for x in cliente.get("/api/recordatorios?pais=CO").json()] == ["Snacks Bogotá SAS"]
+    rid = cliente.get("/api/recordatorios?pais=CO").json()[0]["id"]
+    assert cliente.post(f"/api/recordatorios/{rid}/reintentar").json()["intentos"] == 2
+    assert cliente.post("/api/recordatorios", json={"canal": "fax", "destinatarios": []}).status_code == 422
+
+
 def test_exportar_resultado(cliente):
     cargar(cliente)
     r = cliente.get("/api/exportar/resultado.csv")

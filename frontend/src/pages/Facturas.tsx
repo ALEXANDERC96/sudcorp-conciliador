@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type Factura, type Pago } from "../api";
-import { Insignia, Mensaje, SinDatos, useDatos } from "../components/Comunes";
+import { FiltroPais, Insignia, Kpi, Mensaje, nombrePais, SinDatos, useDatos } from "../components/Comunes";
 import { TablaFacturas } from "../components/Tablas";
 import { dinero } from "../formato";
 
@@ -13,6 +13,7 @@ export default function Facturas() {
   const [estado, setEstado] = useState("");
   const [moneda, setMoneda] = useState("");
   const [empresa, setEmpresa] = useState("");
+  const [pais, setPais] = useState("");
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [errorDetalle, setErrorDetalle] = useState<string | null>(null);
 
@@ -20,7 +21,7 @@ export default function Facturas() {
   const empresas = useMemo(() => [...new Set(lista.map((f) => f.empresa))].sort(), [lista]);
   const monedas = useMemo(() => [...new Set(lista.map((f) => f.moneda))], [lista]);
   const filtradas = lista.filter((f) =>
-    (!estado || f.estado === estado) && (!moneda || f.moneda === moneda) && (!empresa || f.empresa === empresa) &&
+    (!pais || f.pais === pais) && (!estado || f.estado === estado) && (!moneda || f.moneda === moneda) && (!empresa || f.empresa === empresa) &&
     (!texto || `${f.factura} ${f.cliente}`.toLowerCase().includes(texto.toLowerCase())));
 
   const abrir = (f: Factura) => {
@@ -37,6 +38,14 @@ export default function Facturas() {
       <p className="sub">Estado actual de cada factura, considerando los pagos del CSV y los avisos recibidos. Haga clic en una fila para ver su detalle.</p>
       {lista.length === 0 ? <SinDatos /> : (
         <>
+          <FiltroPais valor={pais} onCambiar={setPais} lista={lista} />
+          <div className="rejilla r-kpi bloque-sm">
+            <Kpi titulo={pais ? `Facturas · ${nombrePais(pais)}` : "Facturas"} valor={filtradas.length} variante="morado" />
+            <Kpi titulo="Pagadas" valor={filtradas.filter((f) => f.estado === "Pagada").length} />
+            <Kpi titulo="Con saldo" valor={filtradas.filter((f) => f.estado === "Pendiente" || f.estado === "Pago parcial").length} detalle="Pendientes y parciales" />
+            <Kpi titulo="Observadas" valor={filtradas.filter((f) => f.estado === "Observada").length} />
+            <Kpi titulo="Pago en exceso" valor={filtradas.filter((f) => f.estado === "Pago en exceso").length} />
+          </div>
           <div className="filtros">
             <div className="campo"><label htmlFor="f-texto">Buscar</label>
               <input id="f-texto" type="search" placeholder="Número o cliente" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>

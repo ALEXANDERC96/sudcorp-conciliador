@@ -12,6 +12,8 @@ const CLASE_ESTADO: Record<string, string> = {
   Aceptado: "e-aceptado",
   Duplicado: "e-duplicado",
   Rechazado: "e-rechazado",
+  Enviado: "e-pagada",
+  Error: "e-rechazado",
 };
 
 export function Insignia({ texto }: { texto: string }) {
@@ -56,6 +58,73 @@ export function useDatos<T>(cargar: () => Promise<T>) {
   }, []);
   useEffect(recargar, [recargar]);
   return { datos, error, cargando, recargar, setDatos };
+}
+
+export const PAISES = [
+  { codigo: "EC", nombre: "Ecuador" },
+  { codigo: "CO", nombre: "Colombia" },
+  { codigo: "PE", nombre: "Perú" },
+];
+export const nombrePais = (codigo?: string | null) => PAISES.find((p) => p.codigo === codigo)?.nombre ?? "Sin país";
+
+/** Filtra una lista por país ("" = todos). */
+export function porPais<T extends { pais?: string | null }>(lista: T[], pais: string): T[] {
+  return pais ? lista.filter((x) => x.pais === pais) : lista;
+}
+
+/**
+ * Selector de país, igual en todas las tablas. Cada tabla guarda su propio
+ * estado, así que filtrar una no afecta a las demás. Si recibe `lista`,
+ * muestra cuántos registros tiene cada país.
+ */
+export function FiltroPais<T extends { pais?: string | null }>({ valor, onCambiar, lista, etiqueta = "País" }: {
+  valor: string; onCambiar: (pais: string) => void; lista?: T[]; etiqueta?: string;
+}) {
+  const cuenta = (codigo: string) => (lista ? ` (${porPais(lista, codigo).length})` : "");
+  return (
+    <div className="filtro-pais" role="group" aria-label={`Filtrar por ${etiqueta.toLowerCase()}`}>
+      <span className="nota">{etiqueta}:</span>
+      <button type="button" className={`segmento ${valor === "" ? "activo" : ""}`} aria-pressed={valor === ""} onClick={() => onCambiar("")}>
+        Todos los países{lista ? ` (${lista.length})` : ""}
+      </button>
+      {PAISES.map((p) => (
+        <button key={p.codigo} type="button" className={`segmento ${valor === p.codigo ? "activo" : ""}`} aria-pressed={valor === p.codigo}
+          onClick={() => onCambiar(p.codigo)}>
+          <span className="codigo-pais">{p.codigo}</span>{p.nombre}{cuenta(p.codigo)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function EtiquetaPais({ codigo }: { codigo?: string | null }) {
+  return <span className="codigo-pais" title={nombrePais(codigo)}>{codigo || "—"}</span>;
+}
+
+/** Totales por moneda con su propio filtro de país (vuelve a calcularlos en el servidor). */
+export function TotalesPorPais({ totales }: { totales: Totales[] }) {
+  const [pais, setPais] = useState("");
+  const [filtrados, setFiltrados] = useState<Totales[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setError(null);
+    if (!pais) { setFiltrados(null); return; }
+    let vigente = true;
+    api.get<Totales[]>(`/totales?pais=${pais}`)
+      .then((t) => { if (vigente) setFiltrados(t); })
+      .catch((e: Error) => { if (vigente) setError(e.message); });
+    return () => { vigente = false; };
+  }, [pais, totales]);
+  const lista = pais ? filtrados : totales;
+  return (
+    <>
+      <FiltroPais valor={pais} onCambiar={setPais} />
+      {error && <Mensaje tipo="error">{error}</Mensaje>}
+      {lista === null ? <p className="nota">Calculando…</p>
+        : lista.length === 0 ? <p className="nota">No hay facturas ni pagos de {nombrePais(pais)}.</p>
+        : <TarjetasMoneda totales={lista} />}
+    </>
+  );
 }
 
 type Vista = "local" | "usd" | "ambas";

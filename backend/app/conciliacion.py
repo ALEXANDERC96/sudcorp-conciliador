@@ -12,6 +12,7 @@ from decimal import Decimal
 from .db import transaccion
 from .lectura_csv import ErrorArchivo, Incidencia, leer_facturas, leer_pagos
 from .normalizacion import a_decimal, a_texto
+from .paises import codigo_pais, pais_de_pago, pais_de_referencia, pais_en_texto
 
 CERO = Decimal("0.00")
 
@@ -189,38 +190,46 @@ def importar_lote(con: sqlite3.Connection, facturas_csv: bytes, pagos_csv: bytes
 
 # ---------------------------------------------------------------- consultas
 
-def listar_facturas(con: sqlite3.Connection) -> list[dict]:
+def listar_facturas(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
     filas = con.execute("SELECT * FROM facturas ORDER BY linea_csv, factura").fetchall()
     salida = []
     for f in filas:
+        codigo = codigo_pais(f["pais"]) or pais_de_referencia(f["factura"])
+        if pais and codigo != pais:
+            continue
         ev = evaluar_factura(f, pagos_de_factura(con, f["factura"]))
         d = dict(f)
+        d["pais"] = codigo or f["pais"]
         d["transacciones_aplicadas"] = ev.aplicadas
         d["transacciones_no_aplicadas"] = ev.no_aplicadas
         salida.append(d)
     return salida
 
 
-def listar_pagos(con: sqlite3.Connection) -> list[dict]:
+def listar_pagos(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
     facturas = {f["factura"]: f for f in con.execute("SELECT * FROM facturas").fetchall()}
     salida = []
     for p in con.execute("SELECT * FROM pagos ORDER BY fecha, transaccion").fetchall():
         d = dict(p)
         d["aplicacion"] = clasificar_pago(p, facturas.get(p["referencia"]))
+        d["pais"] = pais_de_pago(p["referencia"], facturas.get(p["referencia"]))
+        if pais and d["pais"] != pais:
+            continue
         salida.append(d)
     return salida
 
 
-def pagos_no_asociados(con: sqlite3.Connection) -> list[dict]:
-    return [p for p in listar_pagos(con) if p["aplicacion"] == "Sin factura"]
+def pagos_no_asociados(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
+    return [p for p in listar_pagos(con, pais) if p["aplicacion"] == "Sin factura"]
 
 
-def totales_por_moneda(con: sqlite3.Connection) -> list[dict]:
+def totales_por_moneda(con: sqlite3.Connection, pais: str | None = None) -> list[dict]:
     """Totales separados por moneda; nunca se suman montos de monedas distintas.
 
     cobrado/comisiones: pagos aplicados a facturas (aprobados menos reembolsos).
     saldo_pendiente: suma de lo que falta cobrar en cada factura (las Observadas incluidas).
     Los pagos sin factura o en moneda distinta se informan aparte (no_aplicado).
+    pais (EC/CO/PE): limita facturas y pagos a ese país; None = todos.
     """
     tot: dict[str, dict] = {}
 
@@ -233,6 +242,8 @@ def totales_por_moneda(con: sqlite3.Connection) -> list[dict]:
 
     facturas = {f["factura"]: f for f in con.execute("SELECT * FROM facturas").fetchall()}
     for f in facturas.values():
+        if pais and (codigo_pais(f["pais"]) or pais_de_referencia(f["factura"])) != pais:
+            continue
         t = base(f["moneda"])
         t["facturas"] += 1
         t["facturado"] += a_decimal(f["monto"])
@@ -242,6 +253,8 @@ def totales_por_moneda(con: sqlite3.Connection) -> list[dict]:
         t["exceso"] += a_decimal(f["exceso"])
         t["por_estado"][f["estado"]] = t["por_estado"].get(f["estado"], 0) + 1
     for p in con.execute("SELECT * FROM pagos").fetchall():
+        if pais and pais_de_pago(p["referencia"], facturas.get(p["referencia"])) != pais:
+            continue
         clase = clasificar_pago(p, facturas.get(p["referencia"]))
         if clase in ("Sin factura", "No aplicado (moneda distinta)") and p["estado"] != "rechazado":
             t = base(p["moneda"])
@@ -260,5 +273,9 @@ def ultimo_lote(con: sqlite3.Connection) -> dict | None:
 
 
 def incidencias_lote(con: sqlite3.Connection, lote_id: int) -> list[dict]:
-    return [dict(r) for r in con.execute(
-        "SELECT * FROM incidencias WHERE lote_id = ? ORDER BY archivo, linea, id", (lote_id,)).fetchall()]
+    salida = []
+    for r in con.execute("SELECT * FROM incidencias WHERE lote_id = ? ORDER BY archivo, linea, id", (lote_id,)).fetchall():
+        d = dict(r)
+        d["pais"] = pais_en_texto(d["contenido"])  # "" si la fila no permite identificar el país
+        salida.append(d)
+    return salida

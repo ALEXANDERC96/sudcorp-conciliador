@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Pago } from "../api";
-import { Mensaje, SinDatos, useDatos } from "../components/Comunes";
+import { FiltroPais, Kpi, Mensaje, nombrePais, SinDatos, useDatos } from "../components/Comunes";
 import { TablaPagos } from "../components/Tablas";
 
 const TRATAMIENTOS = ["Aplicado", "Reembolso aplicado", "Ignorado (rechazado)", "No aplicado (moneda distinta)", "Sin factura"];
@@ -10,11 +10,12 @@ export default function Pagos() {
   const [tratamiento, setTratamiento] = useState("");
   const [origen, setOrigen] = useState("");
   const [texto, setTexto] = useState("");
+  const [pais, setPais] = useState("");
 
   if (error) return <Mensaje tipo="error">{error}</Mensaje>;
   if (cargando) return <p>Cargando…</p>;
   const lista = datos ?? [];
-  const filtrados = lista.filter((p) => (!tratamiento || p.aplicacion === tratamiento) && (!origen || p.origen === origen) &&
+  const filtrados = lista.filter((p) => (!pais || p.pais === pais) && (!tratamiento || p.aplicacion === tratamiento) && (!origen || p.origen === origen) &&
     (!texto || `${p.transaccion} ${p.referencia}`.toLowerCase().includes(texto.toLowerCase())));
 
   return (
@@ -23,6 +24,15 @@ export default function Pagos() {
       <p className="sub">Transacciones únicas registradas (las duplicadas del CSV no aparecen: se cuentan una sola vez) y cómo las trató la conciliación.</p>
       {lista.length === 0 ? <SinDatos /> : (
         <>
+          <FiltroPais valor={pais} onCambiar={setPais} lista={lista} />
+          <div className="rejilla r-kpi bloque-sm">
+            <Kpi titulo={pais ? `Pagos · ${nombrePais(pais)}` : "Pagos"} valor={filtrados.length} variante="morado" />
+            <Kpi titulo="Aplicados" valor={filtrados.filter((p) => p.aplicacion === "Aplicado" || p.aplicacion === "Reembolso aplicado").length} detalle="Incluye reembolsos" />
+            <Kpi titulo="Rechazados" valor={filtrados.filter((p) => p.aplicacion === "Ignorado (rechazado)").length} />
+            <Kpi titulo="No aplicados" valor={filtrados.filter((p) => p.aplicacion === "Sin factura" || p.aplicacion === "No aplicado (moneda distinta)").length}
+              detalle="Sin factura u otra moneda" variante={filtrados.some((p) => p.aplicacion === "Sin factura" || p.aplicacion === "No aplicado (moneda distinta)") ? "alerta" : undefined} />
+            <Kpi titulo="Por aviso" valor={filtrados.filter((p) => p.origen === "aviso").length} />
+          </div>
           <div className="filtros">
             <div className="campo"><label htmlFor="p-texto">Buscar</label>
               <input id="p-texto" type="search" placeholder="Transacción o referencia" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>

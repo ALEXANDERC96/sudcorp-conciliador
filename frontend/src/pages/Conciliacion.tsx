@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, type Conciliacion as DatosConciliacion } from "../api";
-import { Mensaje, TarjetasMoneda, useDatos } from "../components/Comunes";
+import { FiltroPais, Mensaje, porPais, TotalesPorPais, useDatos } from "../components/Comunes";
 import { TablaFacturas, TablaIncidencias, TablaPagos } from "../components/Tablas";
 import { descargar, fechaHora } from "../formato";
 
@@ -22,6 +22,10 @@ export default function Conciliacion() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [pestana, setPestana] = useState<"facturas" | "no_asociados" | "validacion">("facturas");
+  // Un filtro de país independiente por tabla.
+  const [paisFacturas, setPaisFacturas] = useState("");
+  const [paisNoAsociados, setPaisNoAsociados] = useState("");
+  const [paisValidacion, setPaisValidacion] = useState("");
 
   const ejecutar = async (accion: () => Promise<DatosConciliacion>, texto: string) => {
     setProcesando(true); setError(null); setOk(null);
@@ -43,7 +47,10 @@ export default function Conciliacion() {
   };
 
   const incid = datos?.incidencias ?? [];
-  const errores = incid.filter((i) => i.severidad === "error").length;
+  const facturasF = porPais(datos?.facturas ?? [], paisFacturas);
+  const noAsociadosF = porPais(datos?.no_asociados ?? [], paisNoAsociados);
+  const incidF = porPais(incid, paisValidacion);
+  const errores = incidF.filter((i) => i.severidad === "error").length;
 
   return (
     <>
@@ -88,29 +95,36 @@ export default function Conciliacion() {
 
           <div className="bloque">
             <h2>Totales por moneda</h2>
-            <TarjetasMoneda totales={datos.totales} />
+            <TotalesPorPais totales={datos.totales} />
           </div>
 
           <div className="bloque">
             <div className="pestanas" role="tablist">
               <button className={pestana === "facturas" ? "activa" : ""} onClick={() => setPestana("facturas")}>
-                Estado de facturas<span className="contador">{datos.facturas.length}</span></button>
+                Estado de facturas<span className="contador">{facturasF.length}</span></button>
               <button className={pestana === "no_asociados" ? "activa" : ""} onClick={() => setPestana("no_asociados")}>
-                Pagos sin factura<span className="contador">{datos.no_asociados.length}</span></button>
+                Pagos sin factura<span className="contador">{noAsociadosF.length}</span></button>
               <button className={pestana === "validacion" ? "activa" : ""} onClick={() => setPestana("validacion")}>
-                Validación de datos<span className="contador">{incid.length}</span></button>
+                Validación de datos<span className="contador">{incidF.length}</span></button>
             </div>
-            {pestana === "facturas" && <TablaFacturas facturas={datos.facturas} />}
+            {pestana === "facturas" && (
+              <>
+                <FiltroPais valor={paisFacturas} onCambiar={setPaisFacturas} lista={datos.facturas} />
+                <TablaFacturas facturas={facturasF} />
+              </>
+            )}
             {pestana === "no_asociados" && (
               <>
-                <p className="nota">Pagos cuya referencia (normalizada) no coincide con ninguna factura cargada. No suman al cobrado de ninguna factura.</p>
-                <TablaPagos pagos={datos.no_asociados} mostrarAplicacion={false} />
+                <FiltroPais valor={paisNoAsociados} onCambiar={setPaisNoAsociados} lista={datos.no_asociados} />
+                <p className="nota">Pagos cuya referencia (normalizada) no coincide con ninguna factura cargada. No suman al cobrado de ninguna factura. El país se toma del prefijo de la referencia.</p>
+                <TablaPagos pagos={noAsociadosF} mostrarAplicacion={false} />
               </>
             )}
             {pestana === "validacion" && (
               <>
-                <p className="nota">{errores} fila(s) excluidas por error. Las advertencias no excluyen la fila, pero explican cómo se trató.</p>
-                <TablaIncidencias incidencias={incid} />
+                <FiltroPais valor={paisValidacion} onCambiar={setPaisValidacion} lista={incid} />
+                <p className="nota">{errores} fila(s) excluidas por error. Las advertencias no excluyen la fila, pero explican cómo se trató. Las filas sin un número de factura reconocible aparecen solo en “Todos los países”.</p>
+                <TablaIncidencias incidencias={incidF} />
               </>
             )}
           </div>

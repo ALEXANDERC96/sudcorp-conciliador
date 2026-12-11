@@ -1,16 +1,31 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Dashboard as DatosDashboard } from "../api";
 import { BarrasHorizontales, CobradoVsPendiente } from "../components/Graficos";
-import { Kpi, Mensaje, SinDatos, TarjetasMoneda, useDatos } from "../components/Comunes";
+import { FiltroPais, Kpi, Mensaje, nombrePais, SinDatos, TarjetasMoneda } from "../components/Comunes";
+import { Recordatorios } from "../components/Recordatorios";
 import { fechaHora } from "../formato";
 
 const ESTADOS = ["Pagada", "Pago parcial", "Pendiente", "Pago en exceso", "Observada"];
 
 export default function Dashboard() {
-  const { datos, error, cargando } = useDatos(() => api.get<DatosDashboard>("/dashboard"));
+  // El filtro de país recalcula en el servidor todos los indicadores del dashboard.
+  const [pais, setPais] = useState("");
+  const [datos, setDatos] = useState<DatosDashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(true);
+  useEffect(() => {
+    let vigente = true;
+    setCargando(true);
+    api.get<DatosDashboard>(pais ? `/dashboard?pais=${pais}` : "/dashboard")
+      .then((d) => { if (vigente) { setDatos(d); setError(null); } })
+      .catch((e: Error) => { if (vigente) setError(e.message); })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
+  }, [pais]);
 
   if (error) return <Mensaje tipo="error">No se pudo cargar el dashboard: {error}</Mensaje>;
-  if (cargando || !datos) return <p>Cargando…</p>;
+  if (!datos) return <p>Cargando…</p>;
 
   const pe = datos.por_estado;
   const avisosTotal = Object.values(datos.avisos).reduce((a, b) => a + b, 0);
@@ -21,10 +36,11 @@ export default function Dashboard() {
         Resumen de la última conciliación
         {datos.lote ? ` (${datos.lote.archivo_facturas} + ${datos.lote.archivo_pagos}, ${fechaHora(datos.lote.creado_en)})` : ""} y de los avisos recibidos.
       </p>
-      {datos.total_facturas === 0 ? <SinDatos /> : (
-        <>
+      <FiltroPais valor={pais} onCambiar={setPais} />
+      {datos.total_facturas === 0 && !pais ? <SinDatos /> : datos.total_facturas === 0 ? <p className="nota">No hay facturas de {nombrePais(pais)}.</p> : (
+        <div className={cargando ? "actualizando" : ""}>
           <div className="rejilla r-kpi">
-            <Kpi titulo="Facturas" valor={datos.total_facturas} detalle={`${datos.por_empresa.length} empresas`} variante="morado" />
+            <Kpi titulo={pais ? `Facturas · ${nombrePais(pais)}` : "Facturas"} valor={datos.total_facturas} detalle={`${datos.por_empresa.length} empresa(s)`} variante="morado" />
             <Kpi titulo="Pagadas" valor={pe["Pagada"] ?? 0} />
             <Kpi titulo="Con saldo" valor={(pe["Pendiente"] ?? 0) + (pe["Pago parcial"] ?? 0)} detalle="Pendientes y parciales" />
             <Kpi titulo="Observadas" valor={pe["Observada"] ?? 0} variante={(pe["Observada"] ?? 0) > 0 ? "alerta" : undefined} detalle="Requieren revisión" />
@@ -32,8 +48,10 @@ export default function Dashboard() {
             <Kpi titulo="Avisos recibidos" valor={avisosTotal} detalle={`${datos.avisos["Aceptado"] ?? 0} aceptados · ${datos.avisos["Duplicado"] ?? 0} duplicados · ${datos.avisos["Rechazado"] ?? 0} rechazados`} />
           </div>
 
+          <Recordatorios />
+
           <div className="bloque">
-            <h2>Totales por moneda</h2>
+            <h2>Totales por moneda{pais ? ` · ${nombrePais(pais)}` : ""}</h2>
             <TarjetasMoneda totales={datos.totales} />
           </div>
 
@@ -74,7 +92,7 @@ export default function Dashboard() {
               </p>
             </div>
           </div>
-        </>
+        </div>
       )}
     </>
   );
